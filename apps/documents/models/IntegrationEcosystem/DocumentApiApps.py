@@ -142,6 +142,7 @@ class DocumentApiApp(TenantNumbered):
         indexes = [
             models.Index(fields=["tenant", "environment", "status"], name="doc_dapp_tnt_env_sts_idx"),
             models.Index(fields=["tenant", "app_type"], name="doc_dapp_tnt_typ_idx"),
+            models.Index(fields=["tenant", "status"], name="doc_dapp_tnt_sts_idx"),
         ]
 
     def __str__(self):
