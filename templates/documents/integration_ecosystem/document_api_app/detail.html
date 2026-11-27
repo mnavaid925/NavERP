@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ api_app.number }} — {{ api_app.name }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:document_api_app_list' %}">API Apps &amp; SDKs</a>
+            <span>/</span>
+            <span>{{ api_app.number }}</span>
+        </div>
+        <h1 class="page-title">{{ api_app.name }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:document_api_app_list' %}" class="btn btn-outline">Back to List</a>
+        <a href="{% url 'documents:document_api_explorer' %}?app={{ api_app.pk }}" class="btn btn-outline">
+            <i data-lucide="terminal"></i>
+            <span>Open in API Explorer</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:document_api_app_edit' api_app.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Application Profile</h2>
+            <div class="flex gap-2">
+                <span class="badge {{ api_app.environment_badge }}">{{ api_app.get_environment_display }}</span>
+                <span class="badge {{ api_app.status_badge }}">{{ api_app.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">App Number</span><span class="font-mono">{{ api_app.number }}</span></div>
+            <div><span class="text-muted block">App Type</span><span>{{ api_app.get_app_type_display }}</span></div>
+            <div><span class="text-muted block">Protocol</span><span>{{ api_app.get_api_protocol_display }}</span></div>
+            <div><span class="text-muted block">Preferred SDK</span><span>{{ api_app.get_sdk_language_display }}</span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Allowed Scopes</span><span class="font-mono text-xs">{{ api_app.allowed_scopes }}</span></div>
+            <div><span class="text-muted block">Sandbox Test Mode</span><span>{{ api_app.sandbox_test_mode|yesno:"Enabled,Disabled" }}</span></div>
+            <div><span class="text-muted block">Sandbox Watermark</span><span>{{ api_app.sandbox_watermark_enabled|yesno:"Enabled,Disabled" }}</span></div>
+            <div><span class="text-muted block">GraphQL Introspection</span><span>{{ api_app.graphql_introspection_enabled|yesno:"Enabled,Disabled" }}</span></div>
+            <div><span class="text-muted block">Requests (30d)</span><span>{{ api_app.request_count_30d }}</span></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Core &amp; Security Bindings</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div><span class="text-muted block">Core API Credential</span><span>{% if api_app.core_credential %}{{ api_app.core_credential.name }} ({{ api_app.core_credential.key_prefix }}…){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Rate Limit Policy</span><span>{% if api_app.rate_limit_policy %}{{ api_app.rate_limit_policy.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Webhook Trigger</span><span>{% if api_app.webhook_trigger %}{{ api_app.webhook_trigger.number }} — {{ api_app.webhook_trigger.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Owner</span><span>{% if api_app.owner %}{{ api_app.owner.get_full_name|default:api_app.owner.username }}{% else %}—{% endif %}</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Quickstart SDK Snippets</h2>
+    </div>
+    <div class="card-body grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {% for lang, snippet in sdk_snippets.items %}
+        <div>
+            <h3 class="text-xs font-semibold uppercase text-muted mb-2">{{ lang }}</h3>
+            <pre class="p-3 bg-slate-900 text-slate-100 rounded text-xs overflow-x-auto"><code>{{ snippet }}</code></pre>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}
