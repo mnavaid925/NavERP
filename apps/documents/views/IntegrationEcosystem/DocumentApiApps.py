@@ -1,12 +1,13 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.core.decorators import tenant_admin_required
-from apps.core.integration import api_credential_required
+from apps.core.integration import api_credential_required, within_rate_limit
 from apps.core.utils import write_audit_log
 from apps.documents.forms.IntegrationEcosystem.DocumentApiApps import (
     DocumentApiAppForm,
@@ -219,9 +220,26 @@ def document_api_explorer(request):
     )
 
 
+_RATE_WINDOW_SECONDS = {"minute": 60, "hour": 3600, "day": 86400}
+
+
+def _check_api_rate_limit(credential):
+    cache_key = f"dms_api_rl:{credential.pk}"
+    count = cache.get(cache_key, 0) + 1
+    allowed, policy, reason = within_rate_limit(credential, count)
+    if not allowed:
+        return JsonResponse({"error": f"Rate limit exceeded: {reason}"}, status=429)
+    ttl = _RATE_WINDOW_SECONDS.get(policy.window, 60) if policy else 60
+    cache.set(cache_key, count, timeout=ttl)
+    return None
+
+
 @require_GET
 @api_credential_required(scope="documents.read")
 def api_v1_documents_list(request):
+    limited = _check_api_rate_limit(request.api_credential)
+    if limited is not None:
+        return limited
     tenant_id = request.api_credential.tenant_id
     qs = Document.objects.filter(tenant_id=tenant_id).order_by("-updated_at")
     status = request.GET.get("status", "").strip()
@@ -249,8 +267,13 @@ def api_v1_documents_list(request):
 @require_GET
 @api_credential_required(scope="documents.read")
 def api_v1_document_detail(request, pk):
+    limited = _check_api_rate_limit(request.api_credential)
+    if limited is not None:
+        return limited
     tenant_id = request.api_credential.tenant_id
-    doc = get_object_or_404(Document, tenant_id=tenant_id, pk=pk)
+    doc = Document.objects.filter(tenant_id=tenant_id, pk=pk).first()
+    if doc is None:
+        return JsonResponse({"error": "Document not found"}, status=404)
     return JsonResponse(
         {
             "id": doc.pk,
