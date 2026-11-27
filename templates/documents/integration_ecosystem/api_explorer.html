@@ -48,8 +48,8 @@
                         <tr>
                             <td class="font-mono text-xs">{{ doc.number }}</td>
                             <td>{{ doc.title }}</td>
-                            <td>{{ doc.document_type }}</td>
-                            <td>{{ doc.status }}</td>
+                            <td>{{ doc.get_document_type_display }}</td>
+                            <td>{{ doc.get_status_display }}</td>
                         </tr>
                         {% empty %}
                         <tr><td colspan="4" class="text-muted text-sm">No documents in tenant yet.</td></tr>
