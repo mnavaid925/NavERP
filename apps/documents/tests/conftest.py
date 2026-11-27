@@ -46,6 +46,10 @@ from apps.documents.models.WorkflowAutomation.DocumentProcessDefinitions import 
 from apps.documents.models.WorkflowAutomation.DocumentRoutingRules import DocumentRoutingRule
 from apps.documents.models.WorkflowAutomation.DocumentProcessInstances import DocumentProcessInstance
 from apps.documents.models.WorkflowAutomation.DocumentWebhookTriggers import DocumentWebhookTrigger
+from apps.documents.models.IntegrationEcosystem.DocumentExternalConnectors import DocumentExternalConnector
+from apps.documents.models.IntegrationEcosystem.ExternalRecordLinks import ExternalRecordLink
+from apps.documents.models.IntegrationEcosystem.DocumentSyncJobs import DocumentSyncJob
+from apps.documents.models.IntegrationEcosystem.DocumentApiApps import DocumentApiApp
 from apps.core.models import OrgUnit
 
 
@@ -970,6 +974,84 @@ def webhook_trigger(db, tenant_a, admin_user, process_definition):
     wh.generate_signing_secret()
     wh.save()
     return wh
+
+
+# --- Sub-module 13.12: Integration & API Ecosystem Fixtures ---
+
+@pytest.fixture
+def external_connector(db, tenant_a, admin_user, document_folder):
+    """Fixture providing a DocumentExternalConnector in tenant_a."""
+    conn = DocumentExternalConnector(
+        tenant=tenant_a,
+        name="Test SAP S/4HANA Connector",
+        connector_family="erp",
+        provider="sap",
+        auth_mode="oauth2",
+        sync_direction="bidirectional",
+        status="connected",
+        base_url="https://sap-api.example.com/odata/v4",
+        conflict_policy="dms_wins",
+        is_sandbox=True,
+        default_folder=document_folder,
+        owner=admin_user,
+    )
+    conn.generate_auth_secret()
+    conn.save()
+    return conn
+
+
+@pytest.fixture
+def external_record_link(db, tenant_a, admin_user, external_connector, document, document_version):
+    """Fixture providing an ExternalRecordLink in tenant_a."""
+    return ExternalRecordLink.objects.create(
+        tenant=tenant_a,
+        connector=external_connector,
+        document=document,
+        document_version=document_version,
+        external_system="sap",
+        external_object_type="purchase_order",
+        external_record_id="PO-TEST-001",
+        external_record_label="Test SAP PO",
+        external_url="https://sap-api.example.com/po/PO-TEST-001",
+        sync_direction="bidirectional",
+        sync_status="linked",
+        linked_by=admin_user,
+    )
+
+
+@pytest.fixture
+def document_sync_job(db, tenant_a, admin_user, external_connector, document_folder):
+    """Fixture providing a queued DocumentSyncJob in tenant_a."""
+    return DocumentSyncJob.objects.create(
+        tenant=tenant_a,
+        connector=external_connector,
+        target_folder=document_folder,
+        job_type="delta_sync",
+        direction="bidirectional",
+        status="queued",
+        triggered_by=admin_user,
+    )
+
+
+@pytest.fixture
+def document_api_app(db, tenant_a, admin_user, webhook_trigger):
+    """Fixture providing a sandbox DocumentApiApp in tenant_a."""
+    return DocumentApiApp.objects.create(
+        tenant=tenant_a,
+        name="Test Portal REST App",
+        description="Sandbox REST client for DMS.",
+        app_type="rest_client",
+        environment="sandbox",
+        api_protocol="rest_v1",
+        allowed_scopes="documents.read search.query",
+        cors_origins_json=["https://portal.example.com"],
+        sandbox_test_mode=True,
+        sandbox_watermark_enabled=True,
+        sdk_language="python",
+        status="sandbox_active",
+        webhook_trigger=webhook_trigger,
+        owner=admin_user,
+    )
 
 
 
