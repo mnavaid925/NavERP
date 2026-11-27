@@ -43,6 +43,10 @@ class DocumentSyncJobForm(TenantUniqueMixin, TenantModelForm):
             self.fields["target_folder"].queryset = DocumentFolder.objects.filter(
                 tenant=self.tenant, is_active=True
             ).order_by("path", "name")
+        else:
+            self.fields["connector"].queryset = DocumentExternalConnector.objects.none()
+            self.fields["core_schedule"].queryset = SyncSchedule.objects.none()
+            self.fields["target_folder"].queryset = DocumentFolder.objects.none()
 
     def clean(self):
         cleaned = super().clean()
