@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ connector.number }} — {{ connector.name }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:integration_hub' %}">Integration &amp; API Ecosystem</a>
+            <span>/</span>
+            <a href="{% url 'documents:external_connector_list' %}">External Connectors</a>
+            <span>/</span>
+            <span>{{ connector.number }}</span>
+        </div>
+        <h1 class="page-title">{{ connector.name }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:external_connector_list' %}" class="btn btn-outline">Back to List</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <form method="post" action="{% url 'documents:external_connector_test_connection' connector.pk %}" class="inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline">
+                <i data-lucide="activity"></i>
+                <span>Test Connection</span>
+            </button>
+        </form>
+        <form method="post" action="{% url 'documents:external_connector_rotate_secret' connector.pk %}" class="inline" onsubmit="return confirm('Rotate encrypted credential for {{ connector.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline">
+                <i data-lucide="key-round"></i>
+                <span>Rotate Secret</span>
+            </button>
+        </form>
+        <a href="{% url 'documents:external_connector_edit' connector.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+{% if revealed_secret %}
+<div class="card mb-6 border-amber-300 bg-amber-50">
+    <div class="card-body">
+        <h3 class="font-semibold text-amber-900 mb-1">One-Time Credential Reveal</h3>
+        <p class="text-sm text-amber-800 mb-2">Copy this secret now; it is encrypted at rest and will not be displayed again.</p>
+        <code class="block p-2 bg-white border rounded text-xs font-mono select-all">{{ revealed_secret }}</code>
+    </div>
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Connector Configuration</h2>
+            <span class="badge {{ connector.status_badge }}">{{ connector.get_status_display }}</span>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Connector Number</span><span class="font-mono">{{ connector.number }}</span></div>
+            <div><span class="text-muted block">Family</span><span class="badge {{ connector.family_badge }}">{{ connector.get_connector_family_display }}</span></div>
+            <div><span class="text-muted block">Provider</span><span>{{ connector.get_provider_display }}</span></div>
+            <div><span class="text-muted block">Auth Mode</span><span>{{ connector.get_auth_mode_display }}</span></div>
+            <div><span class="text-muted block">Sync Direction</span><span>{{ connector.get_sync_direction_display }}</span></div>
+            <div><span class="text-muted block">Conflict Policy</span><span>{{ connector.get_conflict_policy_display }}</span></div>
+            <div><span class="text-muted block">Base URL</span><span>{{ connector.base_url|default:"—" }}</span></div>
+            <div><span class="text-muted block">Inbound Email Alias</span><span>{{ connector.inbound_email_alias|default:"—" }}</span></div>
+            <div><span class="text-muted block">Remote Root Path</span><span>{{ connector.remote_root_path|default:"—" }}</span></div>
+            <div><span class="text-muted block">Encrypted Credential</span><span class="font-mono">{{ connector.masked_secret }}</span></div>
+            <div><span class="text-muted block">Sync Cursor Token</span><span class="font-mono">{{ connector.sync_cursor_token|default:"—" }}</span></div>
+            <div><span class="text-muted block">Last Sync</span><span>{% if connector.last_sync_at %}{{ connector.last_sync_at|date:"Y-m-d H:i" }} ({{ connector.last_sync_status }}){% else %}Never{% endif %}</span></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Spine &amp; Routing Bindings</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div><span class="text-muted block">Core Connector</span><span>{% if connector.core_connector %}{{ connector.core_connector }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Mapping Template</span><span>{% if connector.mapping_template %}{{ connector.mapping_template }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Default Folder</span><span>{% if connector.default_folder %}{{ connector.default_folder.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Default Schema</span><span>{% if connector.default_schema %}{{ connector.default_schema.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">On-Ingest BPM Process</span><span>{% if connector.on_ingest_process %}{{ connector.on_ingest_process.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Owner</span><span>{% if connector.owner %}{{ connector.owner.get_full_name|default:connector.owner.username }}{% else %}—{% endif %}</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Sync Jobs</h2>
+            <a href="{% url 'documents:document_sync_job_list' %}?connector={{ connector.pk }}" class="btn btn-outline btn-sm">View All</a>
+        </div>
+        <div class="card-body p-0">
+            {% if recent_jobs %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Number</th><th>Type</th><th>Status</th><th>Items</th></tr></thead>
+                    <tbody>
+                        {% for job in recent_jobs %}
+                        <tr>
+                            <td><a href="{% url 'documents:document_sync_job_detail' job.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ job.number }}</a></td>
+                            <td>{{ job.get_job_type_display }}</td>
+                            <td><span class="badge {{ job.status_badge }}">{{ job.get_status_display }}</span></td>
+                            <td>{{ job.items_created }} created / {{ job.items_updated }} updated</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="p-4 text-sm text-muted">No sync jobs recorded yet.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Linked External Records</h2>
+            <a href="{% url 'documents:external_record_link_list' %}" class="btn btn-outline btn-sm">View All</a>
+        </div>
+        <div class="card-body p-0">
+            {% if recent_links %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Number</th><th>External ID</th><th>Document</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {% for link in recent_links %}
+                        <tr>
+                            <td><a href="{% url 'documents:external_record_link_detail' link.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ link.number }}</a></td>
+                            <td>{{ link.external_record_id }}</td>
+                            <td>{{ link.document.title }}</td>
+                            <td><span class="badge {{ link.sync_status_badge }}">{{ link.get_sync_status_display }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="p-4 text-sm text-muted">No external records linked to this connector yet.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
