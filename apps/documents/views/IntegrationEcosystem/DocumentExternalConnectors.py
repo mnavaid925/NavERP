@@ -107,10 +107,11 @@ def external_connector_create(request):
             if generated_secret:
                 _store_revealed_connector_secret(request, connector.pk, generated_secret)
             write_audit_log(
-                request,
-                "create",
+                request.user,
                 connector,
-                f"Created external connector {connector.number} ({connector.name})",
+                "create",
+                {"detail": f"Created external connector {connector.number} ({connector.name})"},
+                tenant=request.tenant,
             )
             messages.success(request, f"Connector {connector.number} created.")
             return redirect("documents:external_connector_detail", pk=connector.pk)
@@ -175,10 +176,11 @@ def external_connector_edit(request, pk):
         if form.is_valid():
             connector = form.save()
             write_audit_log(
-                request,
-                "update",
+                request.user,
                 connector,
-                f"Updated external connector {connector.number} ({connector.name})",
+                "update",
+                {"detail": f"Updated external connector {connector.number} ({connector.name})"},
+                tenant=request.tenant,
             )
             messages.success(request, f"Connector {connector.number} updated.")
             return redirect("documents:external_connector_detail", pk=connector.pk)
@@ -197,7 +199,13 @@ def external_connector_edit(request, pk):
 def external_connector_delete(request, pk):
     connector = documents_object(request, DocumentExternalConnector, pk)
     label = f"{connector.number} — {connector.name}"
-    write_audit_log(request, "delete", connector, f"Deleted external connector {label}")
+    write_audit_log(
+        request.user,
+        connector,
+        "delete",
+        {"detail": f"Deleted external connector {label}"},
+        tenant=request.tenant,
+    )
     connector.delete()
     messages.success(request, f"Connector {label} deleted.")
     return redirect("documents:external_connector_list")
@@ -214,10 +222,11 @@ def external_connector_test_connection(request, pk):
         update_fields=["last_sync_at", "last_sync_status", "status", "sync_cursor_token", "updated_at"]
     )
     write_audit_log(
-        request,
-        "update",
+        request.user,
         connector,
-        f"Tested connection for {connector.number} (simulated_ok)",
+        "update",
+        {"detail": f"Tested connection for {connector.number} (simulated_ok)"},
+        tenant=request.tenant,
     )
     messages.success(
         request,
@@ -234,10 +243,11 @@ def external_connector_rotate_secret(request, pk):
     connector.save(update_fields=["auth_secret", "auth_secret_prefix", "updated_at"])
     _store_revealed_connector_secret(request, connector.pk, raw)
     write_audit_log(
-        request,
-        "update",
+        request.user,
         connector,
-        f"Rotated encrypted credential for {connector.number}",
+        "update",
+        {"detail": f"Rotated encrypted credential for {connector.number}"},
+        tenant=request.tenant,
     )
     messages.success(request, "Credential rotated. Copy the one-time secret shown below.")
     return redirect("documents:external_connector_detail", pk=connector.pk)
