@@ -29,6 +29,13 @@
         {% endif %}
         {% if job.status != "running" and job.status != "completed" %}
         <a href="{% url 'documents:document_sync_job_edit' job.pk %}" class="btn btn-outline">Edit</a>
+        <form method="post" action="{% url 'documents:document_sync_job_delete' job.pk %}" class="inline" onsubmit="return confirm('Delete sync job {{ job.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
         {% endif %}
         {% endif %}
     </div>
