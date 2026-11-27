@@ -26,6 +26,13 @@
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
+        <form method="post" action="{% url 'documents:document_api_app_delete' api_app.pk %}" class="inline" onsubmit="return confirm('Delete API app {{ api_app.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
         {% endif %}
     </div>
 </div>
