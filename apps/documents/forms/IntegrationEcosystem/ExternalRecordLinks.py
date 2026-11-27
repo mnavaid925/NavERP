@@ -63,6 +63,11 @@ class ExternalRecordLinkForm(TenantUniqueMixin, TenantModelForm):
             self.fields["party"].queryset = Party.objects.filter(
                 tenant=self.tenant
             ).order_by("name")
+        else:
+            self.fields["connector"].queryset = DocumentExternalConnector.objects.none()
+            self.fields["document"].queryset = Document.objects.none()
+            self.fields["document_version"].queryset = DocumentVersion.objects.none()
+            self.fields["party"].queryset = Party.objects.none()
 
     def clean(self):
         cleaned = super().clean()
