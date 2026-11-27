@@ -111,6 +111,8 @@ class DocumentSyncJob(TenantNumbered):
             models.Index(fields=["tenant", "connector", "status"], name="doc_dsyj_tnt_con_sts_idx"),
             models.Index(fields=["tenant", "job_type"], name="doc_dsyj_tnt_typ_idx"),
             models.Index(fields=["tenant", "status"], name="doc_dsyj_tnt_sts_idx"),
+            models.Index(fields=["tenant", "-created_at"], name="doc_dsyj_tnt_crt_idx"),
+            models.Index(fields=["tenant", "connector", "-created_at"], name="doc_dsyj_tnt_con_crt_idx"),
         ]
 
     def __str__(self):
