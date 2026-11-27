@@ -58,6 +58,14 @@ from apps.documents.models.WorkflowAutomation.DocumentProcessInstances import (
     DocumentProcessInstance,
 )
 from apps.documents.models.WorkflowAutomation.DocumentRoutingRules import DocumentRoutingRule
+from apps.documents.models.IntegrationEcosystem.DocumentExternalConnectors import (
+    DocumentExternalConnector,
+)
+from apps.documents.models.IntegrationEcosystem.ExternalRecordLinks import (
+    ExternalRecordLink,
+)
+from apps.documents.models.IntegrationEcosystem.DocumentSyncJobs import DocumentSyncJob
+from apps.documents.models.IntegrationEcosystem.DocumentApiApps import DocumentApiApp
 from apps.documents.models.WorkflowAutomation.DocumentWebhookTriggers import (
     DocumentWebhookTrigger,
 )
@@ -563,6 +571,43 @@ class DocumentWebhookTriggerAdmin(_WorkflowAdminDeferMixin, admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+
+
+@admin.register(DocumentExternalConnector)
+class DocumentExternalConnectorAdmin(admin.ModelAdmin):
+    list_display = ("number", "name", "connector_family", "provider", "sync_direction", "status", "is_sandbox", "tenant")
+    list_filter = ("connector_family", "provider", "status", "is_sandbox", "tenant")
+    list_select_related = ("tenant", "owner")
+    search_fields = ("number", "name", "base_url", "inbound_email_alias")
+    exclude = ("auth_secret",)
+    readonly_fields = ("number", "auth_secret_prefix", "sync_cursor_token", "last_sync_at", "last_sync_status", "created_at", "updated_at")
+
+
+@admin.register(ExternalRecordLink)
+class ExternalRecordLinkAdmin(admin.ModelAdmin):
+    list_display = ("number", "external_system", "external_object_type", "external_record_id", "document", "sync_status", "tenant")
+    list_filter = ("external_system", "external_object_type", "sync_status", "tenant")
+    list_select_related = ("document", "party", "tenant")
+    search_fields = ("number", "external_record_id", "external_record_label", "document__title")
+    readonly_fields = ("number", "last_synced_at", "created_at", "updated_at")
+
+
+@admin.register(DocumentSyncJob)
+class DocumentSyncJobAdmin(admin.ModelAdmin):
+    list_display = ("number", "connector", "job_type", "direction", "status", "items_scanned", "conflicts_detected", "tenant")
+    list_filter = ("job_type", "direction", "status", "tenant")
+    list_select_related = ("connector", "tenant")
+    search_fields = ("number", "connector__name", "cursor_after")
+    readonly_fields = ("number", "started_at", "completed_at", "created_at", "updated_at")
+
+
+@admin.register(DocumentApiApp)
+class DocumentApiAppAdmin(admin.ModelAdmin):
+    list_display = ("number", "name", "app_type", "environment", "api_protocol", "status", "request_count_30d", "tenant")
+    list_filter = ("app_type", "environment", "api_protocol", "status", "tenant")
+    list_select_related = ("tenant", "owner")
+    search_fields = ("number", "name", "allowed_scopes")
+    readonly_fields = ("number", "last_request_at", "request_count_30d", "created_at", "updated_at")
 
 
 
