@@ -52,7 +52,7 @@ class DocumentApiAppForm(TenantUniqueMixin, TenantModelForm):
         if self.tenant is not None:
             self.fields["core_credential"].queryset = ApiCredential.objects.filter(
                 tenant=self.tenant
-            ).order_by("name")
+            ).order_by("label")
             self.fields["rate_limit_policy"].queryset = RateLimitPolicy.objects.filter(
                 tenant=self.tenant
             ).order_by("name")
