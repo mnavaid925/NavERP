@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}External Connectors — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:integration_hub' %}">Integration &amp; API Ecosystem</a>
+            <span>/</span>
+            <span>External Connectors</span>
+        </div>
+        <h1 class="page-title">External Connectors</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:integration_hub' %}" class="btn btn-outline">
+            <i data-lucide="layout-dashboard"></i>
+            <span>Integration Hub</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:external_connector_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Connector</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="plug"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Total Connectors</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ connected_count }}</div>
+            <div class="stat-label">Connected</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="flask-conical"></i></div>
+        <div>
+            <div class="stat-value">{{ sandbox_count }}</div>
+            <div class="stat-label">Sandbox Mode</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="alert-triangle"></i></div>
+        <div>
+            <div class="stat-value">{{ error_count }}</div>
+            <div class="stat-label">Errors</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Name, DCON-, URL, email..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_connector_family">Family</label>
+                <select id="id_connector_family" name="connector_family" class="form-select w-full">
+                    <option value="">All Families</option>
+                    {% for val, label in family_choices %}
+                    <option value="{{ val }}" {% if connector_family == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_provider">Provider</label>
+                <select id="id_provider" name="provider" class="form-select w-full">
+                    <option value="">All Providers</option>
+                    {% for val, label in provider_choices %}
+                    <option value="{{ val }}" {% if provider == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:external_connector_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if connectors %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Name</th>
+                        <th>Family</th>
+                        <th>Provider</th>
+                        <th>Direction</th>
+                        <th>Status</th>
+                        <th>Environment</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in connectors %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:external_connector_detail' item.pk %}" class="font-medium text-blue-600 hover:underline">{{ item.name }}</a>
+                            {% if item.inbound_email_alias %}
+                            <div class="text-xs text-muted">{{ item.inbound_email_alias }}</div>
+                            {% elif item.remote_root_path %}
+                            <div class="text-xs text-muted">{{ item.remote_root_path }}</div>
+                            {% endif %}
+                        </td>
+                        <td><span class="badge {{ item.family_badge }}">{{ item.get_connector_family_display }}</span></td>
+                        <td>{{ item.get_provider_display }}</td>
+                        <td>{{ item.get_sync_direction_display }}</td>
+                        <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                        <td>
+                            {% if item.is_sandbox %}
+                            <span class="badge badge-amber">Sandbox</span>
+                            {% else %}
+                            <span class="badge badge-green">Production</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:external_connector_detail' item.pk %}" class="btn btn-icon btn-outline" title="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <a href="{% url 'documents:external_connector_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:external_connector_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete connector {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&connector_family={{ connector_family|urlencode }}&provider={{ provider|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&connector_family={{ connector_family|urlencode }}&provider={{ provider|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="plug"></i>
+            <h3>No external connectors found</h3>
+            <p>Configure ERP, CRM, email capture, or cloud storage connectors for this workspace.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
