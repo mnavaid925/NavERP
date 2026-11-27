@@ -65,7 +65,7 @@
                     <tbody>
                         {% for c in recent_connectors %}
                         <tr>
-                            <td><a href="{% url 'documents:external_connector_detail' c.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ c.number }}</a></td>
+                            <td><a href="{% url 'documents:external_connector_detail' c.pk %}" class="font-mono text-xs text-blue-600 dark:text-blue-400 hover:underline">{{ c.number }}</a></td>
                             <td>{{ c.name }}</td>
                             <td>{{ c.get_provider_display }}</td>
                             <td><span class="badge {{ c.status_badge }}">{{ c.get_status_display }}</span></td>
@@ -91,7 +91,7 @@
                     <tbody>
                         {% for j in recent_jobs %}
                         <tr>
-                            <td><a href="{% url 'documents:document_sync_job_detail' j.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ j.number }}</a></td>
+                            <td><a href="{% url 'documents:document_sync_job_detail' j.pk %}" class="font-mono text-xs text-blue-600 dark:text-blue-400 hover:underline">{{ j.number }}</a></td>
                             <td>{{ j.connector.name }}</td>
                             <td>{{ j.get_job_type_display }}</td>
                             <td><span class="badge {{ j.status_badge }}">{{ j.get_status_display }}</span></td>
