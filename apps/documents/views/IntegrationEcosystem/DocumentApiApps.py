@@ -201,21 +201,17 @@ def document_api_explorer(request):
     selected_app = (
         api_apps.filter(pk=app_id).first() if app_id is not None else api_apps.first()
     )
-    sample_documents = list(
-        documents_scope(Document.objects.all(), request)
-        .values("id", "number", "title", "document_type", "status", "current_version_label", "classification")[:10]
-    )
-    query_result = {"data": {"documents": sample_documents}, "sandbox": True}
+    sample_documents = documents_scope(Document.objects.all(), request).only(
+        "id", "number", "title", "document_type", "status", "current_version_label", "classification"
+    )[:10]
 
     return render(
         request,
         "documents/integration_ecosystem/api_explorer.html",
         {
-            "api_apps": api_apps,
             "selected_app": selected_app,
             "sample_documents": sample_documents,
             "graphql_schema_sdl": GRAPHQL_SCHEMA_SDL,
-            "query_result": query_result,
         },
     )
 
