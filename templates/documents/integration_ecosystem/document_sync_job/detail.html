@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ job.number }} — Sync Job — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:document_sync_job_list' %}">Sync Jobs</a>
+            <span>/</span>
+            <span>{{ job.number }}</span>
+        </div>
+        <h1 class="page-title">{{ job.number }} — {{ job.get_job_type_display }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:document_sync_job_list' %}" class="btn btn-outline">Back to List</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <form method="post" action="{% url 'documents:document_sync_job_run' job.pk %}" class="inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary">
+                <i data-lucide="play"></i>
+                <span>Run Sync Job</span>
+            </button>
+        </form>
+        <a href="{% url 'documents:document_sync_job_edit' job.pk %}" class="btn btn-outline">Edit</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Execution Telemetry</h2>
+            <span class="badge {{ job.status_badge }}">{{ job.get_status_display }}</span>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+            <div><span class="text-muted block">Job Number</span><span class="font-mono">{{ job.number }}</span></div>
+            <div><span class="text-muted block">Connector</span><span><a href="{% url 'documents:external_connector_detail' job.connector.pk %}" class="text-blue-600 hover:underline">{{ job.connector.name }}</a></span></div>
+            <div><span class="text-muted block">Direction</span><span>{{ job.get_direction_display }}</span></div>
+            <div><span class="text-muted block">Items Scanned</span><span>{{ job.items_scanned }}</span></div>
+            <div><span class="text-muted block">Created / Updated</span><span>{{ job.items_created }} / {{ job.items_updated }}</span></div>
+            <div><span class="text-muted block">Skipped / Conflicts / Errors</span><span>{{ job.items_skipped }} / {{ job.conflicts_detected }} / {{ job.errors_count }}</span></div>
+            <div><span class="text-muted block">Cursor Before</span><span class="font-mono">{{ job.cursor_before|default:"—" }}</span></div>
+            <div><span class="text-muted block">Cursor After</span><span class="font-mono">{{ job.cursor_after|default:"—" }}</span></div>
+            <div><span class="text-muted block">Completed At</span><span>{% if job.completed_at %}{{ job.completed_at|date:"Y-m-d H:i" }}{% else %}—{% endif %}</span></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Bindings</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div><span class="text-muted block">Core Sync Schedule</span><span>{% if job.core_schedule %}{{ job.core_schedule }}{% else %}Ad-hoc{% endif %}</span></div>
+            <div><span class="text-muted block">Target Folder</span><span>{% if job.target_folder %}{{ job.target_folder.name }}{% else %}Connector Default{% endif %}</span></div>
+            <div><span class="text-muted block">Triggered By</span><span>{% if job.triggered_by %}{{ job.triggered_by.get_full_name|default:job.triggered_by.username }}{% else %}System{% endif %}</span></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
