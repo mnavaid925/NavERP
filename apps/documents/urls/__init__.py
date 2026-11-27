@@ -112,6 +112,21 @@ from apps.documents.urls.VersionControl.DocumentVersions import (
 from apps.documents.urls.WorkflowAutomation import (
     urlpatterns as workflow_automation_urls,
 )
+from apps.documents.urls.IntegrationEcosystem.DocumentExternalConnectors import (
+    urlpatterns as external_connectors_urls,
+)
+from apps.documents.urls.IntegrationEcosystem.ExternalRecordLinks import (
+    urlpatterns as external_record_links_urls,
+)
+from apps.documents.urls.IntegrationEcosystem.DocumentSyncJobs import (
+    urlpatterns as document_sync_jobs_urls,
+)
+from apps.documents.urls.IntegrationEcosystem.DocumentApiApps import (
+    urlpatterns as document_api_apps_urls,
+)
+from apps.documents.urls.IntegrationEcosystem.IntegrationHub import (
+    urlpatterns as integration_hub_urls,
+)
 
 app_name = "documents"
 
@@ -154,4 +169,9 @@ urlpatterns = (
     + records_management_urls
     + audit_reporting_urls
     + workflow_automation_urls
+    + external_connectors_urls
+    + external_record_links_urls
+    + document_sync_jobs_urls
+    + document_api_apps_urls
+    + integration_hub_urls
 )
