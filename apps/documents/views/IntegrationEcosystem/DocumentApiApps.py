@@ -107,10 +107,11 @@ def document_api_app_create(request):
             api_app.owner = request.user
             api_app.save()
             write_audit_log(
-                request,
-                "create",
+                request.user,
                 api_app,
-                f"Registered DMS API app {api_app.number} ({api_app.name})",
+                "create",
+                {"detail": f"Registered DMS API app {api_app.number} ({api_app.name})"},
+                tenant=request.tenant,
             )
             messages.success(request, f"API App {api_app.number} registered.")
             return redirect("documents:document_api_app_detail", pk=api_app.pk)
@@ -157,10 +158,11 @@ def document_api_app_edit(request, pk):
         if form.is_valid():
             api_app = form.save()
             write_audit_log(
-                request,
-                "update",
+                request.user,
                 api_app,
-                f"Updated DMS API app {api_app.number}",
+                "update",
+                {"detail": f"Updated DMS API app {api_app.number}"},
+                tenant=request.tenant,
             )
             messages.success(request, f"API App {api_app.number} updated.")
             return redirect("documents:document_api_app_detail", pk=api_app.pk)
@@ -179,7 +181,13 @@ def document_api_app_edit(request, pk):
 def document_api_app_delete(request, pk):
     api_app = documents_object(request, DocumentApiApp, pk)
     label = f"{api_app.number} — {api_app.name}"
-    write_audit_log(request, "delete", api_app, f"Deleted DMS API app {label}")
+    write_audit_log(
+        request.user,
+        api_app,
+        "delete",
+        {"detail": f"Deleted DMS API app {label}"},
+        tenant=request.tenant,
+    )
     api_app.delete()
     messages.success(request, f"API App {label} deleted.")
     return redirect("documents:document_api_app_list")
