@@ -99,10 +99,11 @@ def external_record_link_create(request):
             link.linked_by = request.user
             link.save()
             write_audit_log(
-                request,
-                "create",
+                request.user,
                 link,
-                f"Linked {link.document.number} to {link.external_system}:{link.external_record_id}",
+                "create",
+                {"detail": f"Linked {link.document.number} to {link.external_system}:{link.external_record_id}"},
+                tenant=request.tenant,
             )
             messages.success(request, f"External record link {link.number} created.")
             return redirect("documents:external_record_link_detail", pk=link.pk)
@@ -145,10 +146,11 @@ def external_record_link_edit(request, pk):
         if form.is_valid():
             link = form.save()
             write_audit_log(
-                request,
-                "update",
+                request.user,
                 link,
-                f"Updated external record link {link.number}",
+                "update",
+                {"detail": f"Updated external record link {link.number}"},
+                tenant=request.tenant,
             )
             messages.success(request, f"External record link {link.number} updated.")
             return redirect("documents:external_record_link_detail", pk=link.pk)
@@ -167,7 +169,13 @@ def external_record_link_edit(request, pk):
 def external_record_link_delete(request, pk):
     link = documents_object(request, ExternalRecordLink, pk)
     label = f"{link.number} ({link.external_system}:{link.external_record_id})"
-    write_audit_log(request, "delete", link, f"Deleted external record link {label}")
+    write_audit_log(
+        request.user,
+        link,
+        "delete",
+        {"detail": f"Deleted external record link {label}"},
+        tenant=request.tenant,
+    )
     link.delete()
     messages.success(request, f"External record link {label} deleted.")
     return redirect("documents:external_record_link_list")
@@ -180,10 +188,11 @@ def external_record_link_sync_now(request, pk):
     link.mark_synced()
     link.save(update_fields=["sync_status", "last_synced_at", "updated_at"])
     write_audit_log(
-        request,
-        "update",
+        request.user,
         link,
-        f"Synchronized external record link {link.number} (local simulation)",
+        "update",
+        {"detail": f"Synchronized external record link {link.number} (local simulation)"},
+        tenant=request.tenant,
     )
     messages.success(request, f"Link {link.number} marked synchronized.")
     return redirect("documents:external_record_link_detail", pk=link.pk)
