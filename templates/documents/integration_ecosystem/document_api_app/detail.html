@@ -57,7 +57,7 @@
             <h2 class="card-title">Core &amp; Security Bindings</h2>
         </div>
         <div class="card-body space-y-3 text-sm">
-            <div><span class="text-muted block">Core API Credential</span><span>{% if api_app.core_credential %}{{ api_app.core_credential.name }} ({{ api_app.core_credential.key_prefix }}…){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Core API Credential</span><span>{% if api_app.core_credential %}{{ api_app.core_credential.label }} ({{ api_app.core_credential.prefix }}…){% else %}—{% endif %}</span></div>
             <div><span class="text-muted block">Rate Limit Policy</span><span>{% if api_app.rate_limit_policy %}{{ api_app.rate_limit_policy.name }}{% else %}—{% endif %}</span></div>
             <div><span class="text-muted block">Webhook Trigger</span><span>{% if api_app.webhook_trigger %}{{ api_app.webhook_trigger.number }} — {{ api_app.webhook_trigger.name }}{% else %}—{% endif %}</span></div>
             <div><span class="text-muted block">Owner</span><span>{% if api_app.owner %}{{ api_app.owner.get_full_name|default:api_app.owner.username }}{% else %}—{% endif %}</span></div>
