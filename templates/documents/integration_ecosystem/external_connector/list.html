@@ -124,7 +124,7 @@
                     <tr>
                         <td class="font-mono text-xs">{{ item.number }}</td>
                         <td>
-                            <a href="{% url 'documents:external_connector_detail' item.pk %}" class="font-medium text-blue-600 hover:underline">{{ item.name }}</a>
+                            <a href="{% url 'documents:external_connector_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.name }}</a>
                             {% if item.inbound_email_alias %}
                             <div class="text-xs text-muted">{{ item.inbound_email_alias }}</div>
                             {% elif item.remote_root_path %}
