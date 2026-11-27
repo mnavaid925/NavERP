@@ -118,7 +118,7 @@
                 <tbody>
                     {% for item in jobs %}
                     <tr>
-                        <td><a href="{% url 'documents:document_sync_job_detail' item.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ item.number }}</a></td>
+                        <td><a href="{% url 'documents:document_sync_job_detail' item.pk %}" class="font-mono text-xs text-blue-600 dark:text-blue-400 hover:underline">{{ item.number }}</a></td>
                         <td>{{ item.connector.name }}</td>
                         <td>{{ item.get_job_type_display }}</td>
                         <td>{{ item.get_direction_display }}</td>
