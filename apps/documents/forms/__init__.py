@@ -90,6 +90,18 @@ from apps.documents.forms.WorkflowAutomation import (
     RoutingRuleSimulatorForm,
     WebhookTestPingForm,
 )
+from apps.documents.forms.IntegrationEcosystem.DocumentExternalConnectors import (
+    DocumentExternalConnectorForm,
+)
+from apps.documents.forms.IntegrationEcosystem.ExternalRecordLinks import (
+    ExternalRecordLinkForm,
+)
+from apps.documents.forms.IntegrationEcosystem.DocumentSyncJobs import (
+    DocumentSyncJobForm,
+)
+from apps.documents.forms.IntegrationEcosystem.DocumentApiApps import (
+    DocumentApiAppForm,
+)
 
 __all__ = [
     "DocumentForm",
@@ -157,4 +169,8 @@ __all__ = [
     "ProcessAdvanceForm",
     "DocumentWebhookTriggerForm",
     "WebhookTestPingForm",
+    "DocumentExternalConnectorForm",
+    "ExternalRecordLinkForm",
+    "DocumentSyncJobForm",
+    "DocumentApiAppForm",
 ]
