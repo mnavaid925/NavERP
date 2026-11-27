@@ -49,7 +49,7 @@
         </div>
         <div class="card-body grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
             <div><span class="text-muted block">Job Number</span><span class="font-mono">{{ job.number }}</span></div>
-            <div><span class="text-muted block">Connector</span><span><a href="{% url 'documents:external_connector_detail' job.connector.pk %}" class="text-blue-600 hover:underline">{{ job.connector.name }}</a></span></div>
+            <div><span class="text-muted block">Connector</span><span><a href="{% url 'documents:external_connector_detail' job.connector.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ job.connector.name }}</a></span></div>
             <div><span class="text-muted block">Direction</span><span>{{ job.get_direction_display }}</span></div>
             <div><span class="text-muted block">Items Scanned</span><span>{{ job.items_scanned }}</span></div>
             <div><span class="text-muted block">Created / Updated</span><span>{{ job.items_created }} / {{ job.items_updated }}</span></div>
