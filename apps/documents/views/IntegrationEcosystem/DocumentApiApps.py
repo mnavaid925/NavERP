@@ -40,9 +40,9 @@ type Query {
 @login_required
 def document_api_app_list(request):
     qs = documents_scope(
-        DocumentApiApp.objects.select_related(
-            "core_credential", "rate_limit_policy", "webhook_trigger", "owner"
-        ).defer("description", "cors_origins_json", "sample_payload_json"),
+        DocumentApiApp.objects.defer(
+            "description", "cors_origins_json", "sample_payload_json"
+        ),
         request,
     )
 
