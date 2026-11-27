@@ -41875,7 +41875,7 @@ apps/quality/
 ## Review notes
 - **Migrations**: `0025_documentexternalconnector_documentsyncjob_and_more.py` + `0026_documentapiapp_doc_dapp_tnt_sts_idx_and_more.py` applied cleanly; `makemigrations --check --dry-run` clean.
 - **6-Pass Review & Fix**: `.claude/tasks/review-documents-13.12.md` — 1 Critical (`write_audit_log` arg order), 8 Important fixed, 1 Important skipped (`I9` intentional RBAC), 6 Minor fixed; 0 open.
-- **Tests**: 66 new 13.12 tests (`test_integration_ecosystem_models.py`: 25, `forms.py`: 30, `views.py`: 6, `security.py`: 5); full unfiltered `pytest apps/documents/tests/` passed **645 passed** (0 failures).
+- **Tests**: 66 new 13.12 tests (`test_integration_ecosystem_models.py`: 25, `forms.py`: 30, `views.py`: 6, `security.py`: 5); full unfiltered `pytest apps/documents/tests/` passed **1,058 passed** (0 failures).
 - **Gaps**: Tracked in `.agents/tasks/gaps-documents-13.12.md`.
 - **Status**: Complete & Closed.
 
