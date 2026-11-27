@@ -385,6 +385,44 @@ from apps.documents.views.WorkflowAutomation import (
     webhook_trigger_simulate_inbound,
     webhook_trigger_test_ping,
 )
+from apps.documents.views.IntegrationEcosystem.DocumentExternalConnectors import (
+    external_connector_create,
+    external_connector_delete,
+    external_connector_detail,
+    external_connector_edit,
+    external_connector_list,
+    external_connector_rotate_secret,
+    external_connector_test_connection,
+)
+from apps.documents.views.IntegrationEcosystem.ExternalRecordLinks import (
+    external_record_link_create,
+    external_record_link_delete,
+    external_record_link_detail,
+    external_record_link_edit,
+    external_record_link_list,
+    external_record_link_sync_now,
+)
+from apps.documents.views.IntegrationEcosystem.DocumentSyncJobs import (
+    document_sync_job_create,
+    document_sync_job_delete,
+    document_sync_job_detail,
+    document_sync_job_edit,
+    document_sync_job_list,
+    document_sync_job_run,
+)
+from apps.documents.views.IntegrationEcosystem.DocumentApiApps import (
+    api_v1_document_detail,
+    api_v1_documents_list,
+    document_api_app_create,
+    document_api_app_delete,
+    document_api_app_detail,
+    document_api_app_edit,
+    document_api_app_list,
+    document_api_explorer,
+)
+from apps.documents.views.IntegrationEcosystem.IntegrationHub import (
+    integration_hub,
+)
 
 __all__ = [
     # VersionControl - Documents
@@ -690,4 +728,33 @@ __all__ = [
     "webhook_trigger_test_ping",
     "webhook_trigger_simulate_inbound",
     "process_analytics_dashboard",
+    # IntegrationEcosystem (13.12)
+    "external_connector_list",
+    "external_connector_create",
+    "external_connector_detail",
+    "external_connector_edit",
+    "external_connector_delete",
+    "external_connector_test_connection",
+    "external_connector_rotate_secret",
+    "external_record_link_list",
+    "external_record_link_create",
+    "external_record_link_detail",
+    "external_record_link_edit",
+    "external_record_link_delete",
+    "external_record_link_sync_now",
+    "document_sync_job_list",
+    "document_sync_job_create",
+    "document_sync_job_detail",
+    "document_sync_job_edit",
+    "document_sync_job_delete",
+    "document_sync_job_run",
+    "document_api_app_list",
+    "document_api_app_create",
+    "document_api_app_detail",
+    "document_api_app_edit",
+    "document_api_app_delete",
+    "document_api_explorer",
+    "api_v1_documents_list",
+    "api_v1_document_detail",
+    "integration_hub",
 ]
