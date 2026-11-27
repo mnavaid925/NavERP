@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Document Sync Jobs — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:integration_hub' %}">Integration &amp; API Ecosystem</a>
+            <span>/</span>
+            <span>Sync Jobs</span>
+        </div>
+        <h1 class="page-title">Cloud &amp; Connector Sync Jobs</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:external_connector_list' %}" class="btn btn-outline">Connectors</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:document_sync_job_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Sync Job</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="refresh-cw"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Total Sync Jobs</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ completed_count }}</div>
+            <div class="stat-label">Completed</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="files"></i></div>
+        <div>
+            <div class="stat-value">{{ items_total }}</div>
+            <div class="stat-label">Items Scanned</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="git-compare"></i></div>
+        <div>
+            <div class="stat-value">{{ conflict_total }}</div>
+            <div class="stat-label">Conflicts Detected</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DSYJ-, Connector, Cursor..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_connector">Connector</label>
+                <select id="id_connector" name="connector" class="form-select w-full">
+                    <option value="">All Connectors</option>
+                    {% for c in connectors %}
+                    <option value="{{ c.pk }}" {% if connector_id == c.pk|stringformat:"d" %}selected{% endif %}>{{ c.number }} — {{ c.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_job_type">Job Type</label>
+                <select id="id_job_type" name="job_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in job_type_choices %}
+                    <option value="{{ val }}" {% if job_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:document_sync_job_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if jobs %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Connector</th>
+                        <th>Job Type</th>
+                        <th>Direction</th>
+                        <th>Throughput</th>
+                        <th>Status</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in jobs %}
+                    <tr>
+                        <td><a href="{% url 'documents:document_sync_job_detail' item.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ item.number }}</a></td>
+                        <td>{{ item.connector.name }}</td>
+                        <td>{{ item.get_job_type_display }}</td>
+                        <td>{{ item.get_direction_display }}</td>
+                        <td class="text-xs">{{ item.items_scanned }} scanned · {{ item.items_created }} new · {{ item.conflicts_detected }} conflicts</td>
+                        <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:document_sync_job_detail' item.pk %}" class="btn btn-icon btn-outline" title="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <a href="{% url 'documents:document_sync_job_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:document_sync_job_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete sync job {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&connector={{ connector_id|urlencode }}&job_type={{ job_type|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&connector={{ connector_id|urlencode }}&job_type={{ job_type|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="refresh-cw"></i>
+            <h3>No sync jobs found</h3>
+            <p>Queue a delta sync, full migration, email capture, or dry-run simulation job.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
