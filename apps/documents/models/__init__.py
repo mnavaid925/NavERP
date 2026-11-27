@@ -59,6 +59,18 @@ from apps.documents.models.WorkflowAutomation.DocumentRoutingRules import Docume
 from apps.documents.models.WorkflowAutomation.DocumentWebhookTriggers import (
     DocumentWebhookTrigger,
 )
+from apps.documents.models.IntegrationEcosystem.DocumentExternalConnectors import (
+    DocumentExternalConnector,
+)
+from apps.documents.models.IntegrationEcosystem.ExternalRecordLinks import (
+    ExternalRecordLink,
+)
+from apps.documents.models.IntegrationEcosystem.DocumentSyncJobs import (
+    DocumentSyncJob,
+)
+from apps.documents.models.IntegrationEcosystem.DocumentApiApps import (
+    DocumentApiApp,
+)
 
 __all__ = [
     "Document",
@@ -106,4 +118,8 @@ __all__ = [
     "DocumentRoutingRule",
     "DocumentProcessInstance",
     "DocumentWebhookTrigger",
+    "DocumentExternalConnector",
+    "ExternalRecordLink",
+    "DocumentSyncJob",
+    "DocumentApiApp",
 ]
