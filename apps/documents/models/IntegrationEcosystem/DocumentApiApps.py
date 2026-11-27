@@ -156,7 +156,7 @@ class DocumentApiApp(TenantNumbered):
 
     def build_sdk_snippets(self, base_url="https://erp.example.com"):
         endpoint = f"{base_url.rstrip('/')}/documents/integrations/api/v1/documents/"
-        prefix = self.core_credential.key_prefix if self.core_credential else "nv_live_..."
+        prefix = self.core_credential.prefix if self.core_credential else "nvr_..."
         return {
             "curl": (
                 f"curl -X GET \"{endpoint}\" \\\n"
