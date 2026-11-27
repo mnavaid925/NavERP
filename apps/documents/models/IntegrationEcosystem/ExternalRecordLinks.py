@@ -153,7 +153,9 @@ class ExternalRecordLink(TenantNumbered):
                 fields=["tenant", "external_system", "external_object_type"],
                 name="doc_derl_tnt_sys_obj_idx",
             ),
+            models.Index(fields=["tenant", "external_object_type"], name="doc_derl_tnt_obj_idx"),
             models.Index(fields=["tenant", "sync_status"], name="doc_derl_tnt_sts_idx"),
+            models.Index(fields=["tenant", "-created_at"], name="doc_derl_tnt_crt_idx"),
         ]
 
     def __str__(self):
