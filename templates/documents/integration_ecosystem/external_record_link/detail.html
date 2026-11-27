@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ link.number }} — External Record Link — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:external_record_link_list' %}">External Record Links</a>
+            <span>/</span>
+            <span>{{ link.number }}</span>
+        </div>
+        <h1 class="page-title">{{ link.number }} — {{ link.external_record_id }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:external_record_link_list' %}" class="btn btn-outline">Back to List</a>
+        <form method="post" action="{% url 'documents:external_record_link_sync_now' link.pk %}" class="inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline">
+                <i data-lucide="refresh-cw"></i>
+                <span>Sync Now</span>
+            </button>
+        </form>
+        <a href="{% url 'documents:external_record_link_edit' link.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">External Object Details</h2>
+            <span class="badge {{ link.sync_status_badge }}">{{ link.get_sync_status_display }}</span>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Link Number</span><span class="font-mono">{{ link.number }}</span></div>
+            <div><span class="text-muted block">External System</span><span>{{ link.get_external_system_display }}</span></div>
+            <div><span class="text-muted block">Object Type</span><span>{{ link.get_external_object_type_display }}</span></div>
+            <div><span class="text-muted block">External Record ID</span><span class="font-mono">{{ link.external_record_id }}</span></div>
+            <div><span class="text-muted block">Record Label</span><span>{{ link.external_record_label|default:"—" }}</span></div>
+            <div><span class="text-muted block">Sync Direction</span><span>{{ link.get_sync_direction_display }}</span></div>
+            <div><span class="text-muted block">External URL</span><span>{{ link.external_url|default:"—" }}</span></div>
+            <div><span class="text-muted block">Remote ETag</span><span class="font-mono">{{ link.remote_etag|default:"—" }}</span></div>
+            <div><span class="text-muted block">Last Synced</span><span>{% if link.last_synced_at %}{{ link.last_synced_at|date:"Y-m-d H:i" }}{% else %}Never{% endif %}</span></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">DMS &amp; Spine Bindings</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div><span class="text-muted block">Document</span><span>{{ link.document.number }} — {{ link.document.title }}</span></div>
+            <div><span class="text-muted block">Document Version</span><span>{% if link.document_version %}{{ link.document_version.version_label }}{% else %}Latest{% endif %}</span></div>
+            <div><span class="text-muted block">Connector</span><span>{% if link.connector %}{{ link.connector.number }} — {{ link.connector.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Party</span><span>{% if link.party %}{{ link.party.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Linked By</span><span>{% if link.linked_by %}{{ link.linked_by.get_full_name|default:link.linked_by.username }}{% else %}—{% endif %}</span></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
