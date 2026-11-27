@@ -119,7 +119,7 @@
                         <td class="font-mono text-xs">{{ item.number }}</td>
                         <td>{{ item.get_external_system_display }}</td>
                         <td>
-                            <a href="{% url 'documents:external_record_link_detail' item.pk %}" class="font-medium text-blue-600 hover:underline">{{ item.external_record_id }}</a>
+                            <a href="{% url 'documents:external_record_link_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.external_record_id }}</a>
                             <div class="text-xs text-muted">{{ item.get_external_object_type_display }}{% if item.external_record_label %} — {{ item.external_record_label }}{% endif %}</div>
                         </td>
                         <td>{{ item.document.number }} — {{ item.document.title }}</td>
