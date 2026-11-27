@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}DMS Integration &amp; API Hub — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <span>Integration &amp; API Ecosystem</span>
+        </div>
+        <h1 class="page-title">Integration &amp; API Ecosystem Hub</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:external_connector_list' %}" class="btn btn-outline">Connectors</a>
+        <a href="{% url 'documents:external_record_link_list' %}" class="btn btn-outline">Record Links</a>
+        <a href="{% url 'documents:document_sync_job_list' %}" class="btn btn-outline">Sync Jobs</a>
+        <a href="{% url 'documents:document_api_app_list' %}" class="btn btn-primary">API Apps &amp; SDKs</a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="plug"></i></div>
+        <div>
+            <div class="stat-value">{{ connector_stats.connected|default:0 }} / {{ connector_stats.total|default:0 }}</div>
+            <div class="stat-label">Connected / Total Connectors</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="link-2"></i></div>
+        <div>
+            <div class="stat-value">{{ link_stats.total|default:0 }}</div>
+            <div class="stat-label">ERP / CRM / Cloud Links</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="refresh-cw"></i></div>
+        <div>
+            <div class="stat-value">{{ job_stats.items_scanned|default:0 }}</div>
+            <div class="stat-label">Items Scanned Across Jobs</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="code-2"></i></div>
+        <div>
+            <div class="stat-value">{{ app_stats.total|default:0 }} ({{ webhook_count }} hooks)</div>
+            <div class="stat-label">API Apps &amp; Webhooks</div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Connectors</h2>
+            <a href="{% url 'documents:external_connector_list' %}" class="btn btn-outline btn-sm">All Connectors</a>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Number</th><th>Name</th><th>Provider</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {% for c in recent_connectors %}
+                        <tr>
+                            <td><a href="{% url 'documents:external_connector_detail' c.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ c.number }}</a></td>
+                            <td>{{ c.name }}</td>
+                            <td>{{ c.get_provider_display }}</td>
+                            <td><span class="badge {{ c.status_badge }}">{{ c.get_status_display }}</span></td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-muted text-sm p-4">No connectors configured.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Sync Jobs</h2>
+            <a href="{% url 'documents:document_sync_job_list' %}" class="btn btn-outline btn-sm">All Jobs</a>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Number</th><th>Connector</th><th>Type</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {% for j in recent_jobs %}
+                        <tr>
+                            <td><a href="{% url 'documents:document_sync_job_detail' j.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ j.number }}</a></td>
+                            <td>{{ j.connector.name }}</td>
+                            <td>{{ j.get_job_type_display }}</td>
+                            <td><span class="badge {{ j.status_badge }}">{{ j.get_status_display }}</span></td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-muted text-sm p-4">No sync jobs recorded.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
