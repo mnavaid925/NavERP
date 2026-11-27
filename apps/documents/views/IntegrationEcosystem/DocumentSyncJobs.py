@@ -60,7 +60,7 @@ def document_sync_job_list(request):
     page_obj = paginate_queryset(qs, request, per_page=15)
     connectors = DocumentExternalConnector.objects.filter(
         tenant=request.tenant
-    ).order_by("name")
+    ).only("id", "number", "name").order_by("name")
 
     context = {
         "jobs": page_obj.object_list,
