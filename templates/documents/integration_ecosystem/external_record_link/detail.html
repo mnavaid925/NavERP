@@ -28,6 +28,15 @@
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <form method="post" action="{% url 'documents:external_record_link_delete' link.pk %}" class="inline" onsubmit="return confirm('Delete external record link {{ link.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+        {% endif %}
     </div>
 </div>
 
