@@ -51,9 +51,13 @@ def integration_hub(request):
         "job_stats": job_stats,
         "app_stats": app_stats,
         "webhook_count": webhooks_qs.count(),
-        "recent_connectors": connectors_qs.order_by("-updated_at")[:6],
+        "recent_connectors": connectors_qs.only(
+            "id", "number", "name", "provider", "status", "updated_at"
+        ).order_by("-updated_at")[:6],
         "recent_links": links_qs.select_related("document", "party").order_by("-created_at")[:6],
-        "recent_jobs": jobs_qs.select_related("connector").order_by("-created_at")[:6],
+        "recent_jobs": jobs_qs.select_related("connector").only(
+            "id", "number", "job_type", "status", "created_at", "connector__id", "connector__name"
+        ).order_by("-created_at")[:6],
         "recent_apps": apps_qs.order_by("-created_at")[:6],
     }
     return render(
