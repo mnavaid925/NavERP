@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -150,8 +152,19 @@ class DocumentApiApp(TenantNumbered):
 
     def clean(self):
         super().clean()
-        if self.cors_origins_json is not None and not isinstance(self.cors_origins_json, list):
-            raise ValidationError({"cors_origins_json": "CORS origins must be a JSON list."})
+        if self.cors_origins_json is not None:
+            if not isinstance(self.cors_origins_json, list):
+                raise ValidationError({"cors_origins_json": "CORS origins must be a JSON list."})
+            for origin in self.cors_origins_json:
+                if not isinstance(origin, str) or not origin.strip() or "*" in origin:
+                    raise ValidationError(
+                        {"cors_origins_json": "Each CORS origin must be an explicit http/https origin without wildcards."}
+                    )
+                parsed = urlsplit(origin.strip())
+                if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                    raise ValidationError(
+                        {"cors_origins_json": f"Invalid CORS origin {origin!r}: must use http or https with a valid host."}
+                    )
         if self.sample_payload_json is not None and not isinstance(self.sample_payload_json, dict):
             raise ValidationError({"sample_payload_json": "Sample payload must be a JSON object."})
 
