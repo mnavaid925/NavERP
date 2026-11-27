@@ -132,16 +132,16 @@
                         <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
                         <td>
                             <div class="table-actions justify-end">
-                                <a href="{% url 'documents:document_api_app_detail' item.pk %}" class="btn btn-icon btn-outline" title="View">
+                                <a href="{% url 'documents:document_api_app_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
                                     <i data-lucide="eye"></i>
                                 </a>
                                 {% if user.is_superuser or user.is_tenant_admin %}
-                                <a href="{% url 'documents:document_api_app_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit">
+                                <a href="{% url 'documents:document_api_app_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
                                     <i data-lucide="pencil"></i>
                                 </a>
                                 <form method="post" action="{% url 'documents:document_api_app_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete API app {{ item.number }}?');">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete">
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
