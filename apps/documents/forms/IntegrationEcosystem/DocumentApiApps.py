@@ -59,6 +59,10 @@ class DocumentApiAppForm(TenantUniqueMixin, TenantModelForm):
             self.fields["webhook_trigger"].queryset = DocumentWebhookTrigger.objects.filter(
                 tenant=self.tenant
             ).order_by("name")
+        else:
+            self.fields["core_credential"].queryset = ApiCredential.objects.none()
+            self.fields["rate_limit_policy"].queryset = RateLimitPolicy.objects.none()
+            self.fields["webhook_trigger"].queryset = DocumentWebhookTrigger.objects.none()
 
     def clean(self):
         cleaned = super().clean()
