@@ -38,6 +38,13 @@
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
+        <form method="post" action="{% url 'documents:external_connector_delete' connector.pk %}" class="inline" onsubmit="return confirm('Delete external connector {{ connector.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
         {% endif %}
     </div>
 </div>
