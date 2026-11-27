@@ -130,6 +130,7 @@
                                     <i data-lucide="eye"></i>
                                 </a>
                                 {% if user.is_superuser or user.is_tenant_admin %}
+                                {% if item.status != "running" and item.status != "completed" %}
                                 <a href="{% url 'documents:document_sync_job_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit">
                                     <i data-lucide="pencil"></i>
                                 </a>
@@ -139,6 +140,7 @@
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
+                                {% endif %}
                                 {% endif %}
                             </div>
                         </td>
