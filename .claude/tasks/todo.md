@@ -41811,6 +41811,71 @@ apps/quality/
 - **Gaps**: None. Fully declared in `.claude/tasks/gaps-documents-13.9.md` and `.agents/tasks/gaps-documents-13.9.md`.
 - **Status**: Complete & Closed.
 
+---
+# Sub-module 13.12 — Integration & API Ecosystem (Module 13: Document Management System, `documents`) — plan from research-documents-13.12.md  (2026-11-27)
+
+## Models (from research — 4, all inheriting `TenantNumbered` in `apps/documents/models/IntegrationEcosystem/`)
+- [ ] `DocumentExternalConnector` [`DCON-`] — `name`, `connector_family` (`erp`/`crm`/`email_calendar`/`cloud_storage`/`esignature`/`custom`), `provider` (`sap`/`oracle_netsuite`/`ms_dynamics`/`salesforce`/`hubspot`/`outlook_365`/`gmail_workspace`/`onedrive_sharepoint`/`google_drive`/`dropbox`/`box`/`custom_rest`), `auth_mode` (`oauth2`/`api_key`/`jwt_bearer`/`service_account`/`basic_auth`/`webhook_only`), `sync_direction` (`inbound`/`outbound`/`bidirectional`), `status` (`draft`/`connected`/`paused`/`error`/`disconnected`), `base_url` (SSRF-validated), `auth_secret` (Fernet-encrypted via `apps.core.crypto`, `editable=False`) & `auth_secret_prefix`, `inbound_email_alias`, `remote_root_path`, `conflict_policy` (`keep_newest`/`dms_wins`/`remote_wins`/`create_branch`), `include_shared_drives`, `auto_ocr_on_capture`, `deduplicate_by_hash`, `sync_cursor_token`, `is_sandbox`, `config_json`, `last_sync_at`, `last_sync_status` (drivers: ERP/CRM connectors, DocuWare Autoindex & Connect to Outlook, Google Drive `.watch()` + `pageToken` delta sync, M-Files conflict policies) — FKs: `core_connector` (`core.ConnectorDefinition`, nullable), `mapping_template` (`core.MappingTemplate`, nullable), `default_folder` (`documents.DocumentFolder`, nullable), `default_schema` (`documents.MetadataSchema`, nullable), `on_ingest_process` (`documents.DocumentProcessDefinition`, nullable), `owner` (`accounts.User`) — form excludes: `tenant`, `number`, `owner`, `status`, `auth_secret`, `auth_secret_prefix`, `sync_cursor_token`, `last_sync_at`, `last_sync_status`, `created_at`, `updated_at` (secret updated via dedicated rotate/set-credential POST action)
+- [ ] `ExternalRecordLink` [`DERL-`] — `external_system` (`sap`/`netsuite`/`dynamics`/`salesforce`/`hubspot`/`outlook`/`gmail`/`google_drive`/`onedrive`/`dropbox`/`box`/`naverp_crm`/`naverp_accounting`/`naverp_scm`/`custom`), `external_object_type` (`sales_order`/`purchase_order`/`invoice`/`vendor_bill`/`crm_account`/`crm_opportunity`/`crm_case`/`email_thread`/`calendar_event`/`cloud_file`/`workspace`/`other`), `external_record_id`, `external_record_label`, `external_url` (SSRF-validated), `sync_direction` (`inbound`/`outbound`/`bidirectional`), `sync_status` (`linked`/`pending_sync`/`synced`/`conflict`/`orphaned`/`error`), `remote_etag`, `remote_modified_at`, `last_synced_at`, `metadata_snapshot_json` (drivers: OpenText Business Workspaces, Box for NetSuite/Salesforce, DocuWare Autoindex, Outlook/Gmail email & calendar archiving) — FKs: `connector` (`DocumentExternalConnector`, nullable), `document` (`documents.Document`), `document_version` (`documents.DocumentVersion`, nullable), `party` (`core.Party`, nullable), `linked_by` (`accounts.User`) — form excludes: `tenant`, `number`, `linked_by`, `sync_status`, `remote_etag`, `remote_modified_at`, `last_synced_at`, `metadata_snapshot_json`, `created_at`, `updated_at`
+- [ ] `DocumentSyncJob` [`DSYJ-`] — `job_type` (`full_migration`/`delta_sync`/`email_ingest`/`calendar_archive`/`erp_push`/`crm_workspace_sync`/`dry_run`), `direction` (`inbound`/`outbound`/`bidirectional`), `status` (`queued`/`running`/`completed`/`partial_success`/`failed`/`cancelled`), `started_at`, `completed_at`, `items_scanned`, `items_created`, `items_updated`, `items_skipped`, `conflicts_detected`, `errors_count`, `cursor_before`, `cursor_after`, `summary_json` (drivers: Google Drive `changes.list` delta sync, email/calendar ingestion batches, cloud drive migration & conflict tracking) — FKs: `connector` (`DocumentExternalConnector`), `core_schedule` (`core.SyncSchedule`, nullable), `target_folder` (`documents.DocumentFolder`, nullable), `triggered_by` (`accounts.User`, nullable) — form excludes: `tenant`, `number`, `triggered_by`, `status`, `started_at`, `completed_at`, `items_scanned`, `items_created`, `items_updated`, `items_skipped`, `conflicts_detected`, `errors_count`, `cursor_before`, `cursor_after`, `summary_json`, `created_at`, `updated_at`
+- [ ] `DocumentApiApp` [`DAPP-`] — `name`, `description`, `app_type` (`rest_client`/`graphql_client`/`embedded_ui_widget`/`sdk_integration`/`sandbox_app`), `environment` (`sandbox`/`staging`/`production`), `api_protocol` (`rest_v1`/`graphql`/`cmis_1_1`/`hybrid`), `allowed_scopes`, `cors_origins_json`, `graphql_introspection_enabled`, `sandbox_test_mode`, `sandbox_watermark_enabled`, `sdk_language` (`curl`/`python`/`typescript`/`csharp`/`java`/`php`/`ruby`), `status` (`draft`/`sandbox_active`/`review`/`live`/`suspended`), `last_request_at`, `request_count_30d`, `sample_payload_json` (drivers: Dropbox Sign `test_mode` & DocuSign Developer Sandbox, Box UI Elements CORS origins, Alfresco API Explorer & GraphQL, multi-language SDK snippets) — FKs: `core_credential` (`core.ApiCredential`, nullable), `rate_limit_policy` (`core.RateLimitPolicy`, nullable), `webhook_trigger` (`documents.DocumentWebhookTrigger`, nullable), `owner` (`accounts.User`) — form excludes: `tenant`, `number`, `owner`, `status`, `last_request_at`, `request_count_30d`, `created_at`, `updated_at`
+
+## Backend (`apps/documents/{models,forms,views,urls}/IntegrationEcosystem/`)
+- [ ] `models/IntegrationEcosystem/`: `DocumentExternalConnectors.py`, `ExternalRecordLinks.py`, `DocumentSyncJobs.py`, `DocumentApiApps.py`, `__init__.py`
+- [ ] `forms/IntegrationEcosystem/`: `DocumentExternalConnectors.py`, `ExternalRecordLinks.py`, `DocumentSyncJobs.py`, `DocumentApiApps.py`, `__init__.py` (all tenant-scoped FK querysets, SSRF URL validation on `base_url`/`external_url`)
+- [ ] `views/IntegrationEcosystem/`:
+  - [ ] `DocumentExternalConnectors.py` (list+search+filters `connector_family`/`provider`/`status`, create, detail, edit, delete-POST, status toggle / test-connection / rotate-secret POST actions with `write_audit_log`)
+  - [ ] `ExternalRecordLinks.py` (list+search+filters `external_system`/`external_object_type`/`sync_status`, create, detail, edit, delete-POST, simulated metadata sync POST action with `write_audit_log`)
+  - [ ] `DocumentSyncJobs.py` (list+search+filters `job_type`/`direction`/`status`/`connector`, create/trigger, detail, edit, delete-POST, simulated run/cancel POST actions updating cursor & summary counts with `write_audit_log`)
+  - [ ] `DocumentApiApps.py` (list+search+filters `app_type`/`environment`/`api_protocol`/`status`, create, detail with multi-language SDK snippets, edit, delete-POST, promote/suspend POST actions, interactive API & GraphQL Explorer view, plus tenant-scoped JSON REST API endpoints for documents/metadata)
+  - [ ] `IntegrationHub.py` (`integration_hub` overview aggregating connectors, record links by system, sync jobs, API apps, and cross-links to `13.11` webhooks and `0.13` `core:integration_board`)
+  - [ ] `__init__.py`
+- [ ] `urls/IntegrationEcosystem/`: `DocumentExternalConnectors.py`, `ExternalRecordLinks.py`, `DocumentSyncJobs.py`, `DocumentApiApps.py`, `IntegrationHub.py`, `__init__.py` (literal routes before `<int:pk>`)
+- [ ] Re-export blocks in `apps/documents/{models,forms,views,urls}/__init__.py`
+- [ ] Register all 4 models in `apps/documents/admin.py`
+- [ ] Incremental migration: `python manage.py makemigrations documents`
+- [ ] Extend `apps/documents/management/commands/seed_documents.py` idempotently (reusing existing `Tenant`, `Party`, `Document`, `DocumentVersion`, `DocumentFolder`, `MetadataSchema`, `DocumentProcessDefinition`, `DocumentWebhookTrigger`, and `core` 0.13 `ConnectorDefinition`/`MappingTemplate`/`ApiCredential`/`RateLimitPolicy` where present)
+
+## Wire-up
+- [ ] `apps/core/navigation.py` `LIVE_LINKS["13.12"]` mapping exact `NavERP.md` bullets:
+  - `"ERP Integration"` → `"documents:external_record_link_list"`
+  - `"CRM Connectivity"` → `"documents:external_connector_list"`
+  - `"Email & Calendar Systems"` → `"documents:sync_job_list"`
+  - `"Cloud Storage Connectors"` → `"documents:sync_job_list"`
+  - `"Custom API & SDK"` → `"documents:api_app_list"`
+  - Extra live leaf: `"Integration Hub"` → `"documents:integration_hub"`
+
+## Templates (`templates/documents/integration_ecosystem/`)
+- [ ] `external_connector/{list,detail,form}.html` (filter bar reflecting `request.GET`, Actions column with view/edit/delete-POST+confirm+csrf, pagination guards, `badge-*` colour classes)
+- [ ] `external_record_link/{list,detail,form}.html`
+- [ ] `sync_job/{list,detail,form}.html`
+- [ ] `api_app/{list,detail,form}.html` + `api_explorer.html` (REST & GraphQL playground + SDK snippet tabs)
+- [ ] `hub.html` (Unified Integration Hub dashboard)
+
+## Verify
+- [ ] `python manage.py migrate`
+- [ ] `python manage.py seed_documents` ×2 (idempotent)
+- [ ] `python manage.py check`
+- [ ] `temp/` smoke sweep as `admin_acme` / `password` (all `documents:*` 13.12 urls 200/302, content assertions, no `{#`/`{% comment` leaks, junk-param list, page 2, cross-tenant IDOR → 404)
+- [ ] Sidebar shows `13.12` Live
+
+## Close-out
+- [ ] Six review agents in strict serial order (`code-reviewer` → `explorer` → `frontend-reviewer` → `performance-reviewer` → `qa-smoke-tester` → `security-reviewer`) → `.claude/tasks/review-documents-13.12.md`
+- [ ] `code-fixer` agent resolves all findings in ID order
+- [ ] `test-writer` agents (serial: `test_integration_ecosystem_models.py` → `forms.py` → `views.py` → `security.py`) + unfiltered `pytest apps/documents/tests/` green
+- [ ] Update `.claude/skills/documents/SKILL.md` and `README.md`
+- [ ] Record any gaps in `.agents/tasks/gaps-documents-13.12.md` / `.claude/tasks/gaps-documents-13.12.md` (or declare `Gaps: None`)
+
+## Later passes / deferred
+- Live external OAuth2 token exchange & HTTP/IMAP/SFTP transport workers (SAP, Salesforce, Microsoft Graph, Google Drive) — requires Celery workers and external tenant OAuth credentials; connector configs, encrypted secrets, cursors, and simulated sync jobs ship now.
+- Full GraphQL server execution library (`strawberry`/`graphene`) — schema introspection preview, GraphQL query playground UI, and JSON REST endpoints ship now.
+- Published PyPI/npm/NuGet SDK packages — multi-language SDK snippet generator ships in the Developer Console; external package publishing is out of repo scope.
+- Native mobile capture/push apps (`13.13`), contract eSignature execution (`13.16`), and global API key/rate-limit/connector catalog (`core` `0.13`, reused via FK).
+
+## Review notes
+(filled in at the end)
+
+
 
 
 
