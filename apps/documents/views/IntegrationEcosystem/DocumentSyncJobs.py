@@ -94,10 +94,11 @@ def document_sync_job_create(request):
             job.triggered_by = request.user
             job.save()
             write_audit_log(
-                request,
-                "create",
+                request.user,
                 job,
-                f"Created sync job {job.number} for {job.connector.number}",
+                "create",
+                {"detail": f"Created sync job {job.number} for {job.connector.number}"},
+                tenant=request.tenant,
             )
             messages.success(request, f"Sync job {job.number} queued.")
             return redirect("documents:document_sync_job_detail", pk=job.pk)
@@ -133,7 +134,13 @@ def document_sync_job_edit(request, pk):
         form = DocumentSyncJobForm(request.POST, instance=job, tenant=request.tenant)
         if form.is_valid():
             job = form.save()
-            write_audit_log(request, "update", job, f"Updated sync job {job.number}")
+            write_audit_log(
+                request.user,
+                job,
+                "update",
+                {"detail": f"Updated sync job {job.number}"},
+                tenant=request.tenant,
+            )
             messages.success(request, f"Sync job {job.number} updated.")
             return redirect("documents:document_sync_job_detail", pk=job.pk)
     else:
@@ -151,7 +158,13 @@ def document_sync_job_edit(request, pk):
 def document_sync_job_delete(request, pk):
     job = documents_object(request, DocumentSyncJob, pk)
     label = job.number
-    write_audit_log(request, "delete", job, f"Deleted sync job {label}")
+    write_audit_log(
+        request.user,
+        job,
+        "delete",
+        {"detail": f"Deleted sync job {label}"},
+        tenant=request.tenant,
+    )
     job.delete()
     messages.success(request, f"Sync job {label} deleted.")
     return redirect("documents:document_sync_job_list")
@@ -168,10 +181,11 @@ def document_sync_job_run(request, pk):
     )
     job.execute_simulated_run()
     write_audit_log(
-        request,
-        "update",
+        request.user,
         job,
-        f"Executed sync job {job.number} ({job.status})",
+        "update",
+        {"detail": f"Executed sync job {job.number} ({job.status})"},
+        tenant=request.tenant,
     )
     messages.success(
         request,
