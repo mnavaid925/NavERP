@@ -31,6 +31,7 @@ from apps.documents.models import (
     DocumentBranch,
     DocumentDraft,
     DocumentDrmPolicy,
+    DocumentExternalConnector,
     DocumentFolder,
     DocumentLegalHold,
     DocumentLock,
@@ -48,11 +49,14 @@ from apps.documents.models import (
     DocumentSecurityAlert,
     DocumentShare,
     DocumentSignature,
+    DocumentSyncJob,
     DocumentTask,
     DocumentTemplate,
     DocumentVersion,
     DocumentWebhookTrigger,
+    DocumentApiApp,
     DraftCollaboration,
+    ExternalRecordLink,
     MetadataSchema,
     RecordDeclaration,
     RetentionSchedule,
@@ -77,6 +81,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options.get("flush"):
             self.stdout.write("Flushing documents module data...")
+            DocumentApiApp.objects.all().delete()
+            DocumentSyncJob.objects.all().delete()
+            ExternalRecordLink.objects.all().delete()
+            DocumentExternalConnector.objects.all().delete()
             DocumentWebhookTrigger.objects.all().delete()
             DocumentProcessInstance.objects.all().delete()
             DocumentRoutingRule.objects.all().delete()
@@ -2549,6 +2557,183 @@ class Command(BaseCommand):
 
                         DocumentProcessDefinition.objects.filter(pk=proc_contract.pk).update(instance_count=3)
                         DocumentProcessDefinition.objects.filter(pk=proc_policy.pk).update(instance_count=1)
+
+                # ---------------------------------------------------------
+                # 13.12 Integration & API Ecosystem Demo Data
+                # ---------------------------------------------------------
+                if not DocumentExternalConnector.objects.filter(tenant=tenant).exists():
+                    self.stdout.write(f"Seeding 13.12 Integration & API Ecosystem records for '{tenant.slug}'...")
+                    tenant_docs = list(Document.objects.filter(tenant=tenant).order_by("created_at")[:3])
+                    first_folder = DocumentFolder.objects.filter(tenant=tenant).first()
+                    first_schema = MetadataSchema.objects.filter(tenant=tenant).first()
+                    first_party = Party.objects.filter(tenant=tenant).first()
+                    first_webhook = DocumentWebhookTrigger.objects.filter(tenant=tenant).first()
+
+                    conn_sap = DocumentExternalConnector.objects.create(
+                        tenant=tenant,
+                        name="SAP S/4HANA Procurement Sync",
+                        connector_family="erp",
+                        provider="sap",
+                        auth_mode="oauth2",
+                        sync_direction="bidirectional",
+                        status="connected",
+                        base_url="https://sap-api.example.com/odata/v4",
+                        conflict_policy="dms_wins",
+                        is_sandbox=True,
+                        default_folder=first_folder,
+                        default_schema=first_schema,
+                        owner=user,
+                        last_sync_at=timezone.now(),
+                        last_sync_status="simulated_ok",
+                    )
+                    conn_sap.generate_auth_secret()
+                    conn_sap.save(update_fields=["auth_secret", "auth_secret_prefix"])
+
+                    conn_sfdc = DocumentExternalConnector.objects.create(
+                        tenant=tenant,
+                        name="Salesforce Enterprise CRM",
+                        connector_family="crm",
+                        provider="salesforce",
+                        auth_mode="oauth2",
+                        sync_direction="bidirectional",
+                        status="connected",
+                        base_url="https://login.salesforce.example.com/services/data/v59.0",
+                        conflict_policy="keep_newest",
+                        is_sandbox=True,
+                        default_folder=first_folder,
+                        owner=user,
+                    )
+
+                    conn_email = DocumentExternalConnector.objects.create(
+                        tenant=tenant,
+                        name="Microsoft 365 Legal & AP Intake",
+                        connector_family="email_calendar",
+                        provider="outlook_365",
+                        auth_mode="oauth2",
+                        sync_direction="inbound",
+                        status="connected",
+                        inbound_email_alias=f"intake@{tenant.slug}.naverp.example.com",
+                        auto_ocr_on_capture=True,
+                        deduplicate_by_hash=True,
+                        is_sandbox=True,
+                        default_folder=first_folder,
+                        owner=user,
+                    )
+
+                    conn_gdrive = DocumentExternalConnector.objects.create(
+                        tenant=tenant,
+                        name="Google Shared Drives Archive",
+                        connector_family="cloud_storage",
+                        provider="google_drive",
+                        auth_mode="service_account",
+                        sync_direction="bidirectional",
+                        status="connected",
+                        remote_root_path="/Shared Drives/Corporate DMS",
+                        include_shared_drives=True,
+                        conflict_policy="create_branch",
+                        is_sandbox=True,
+                        default_folder=first_folder,
+                        owner=user,
+                    )
+
+                    if tenant_docs:
+                        ExternalRecordLink.objects.create(
+                            tenant=tenant,
+                            connector=conn_sap,
+                            document=tenant_docs[0],
+                            party=first_party,
+                            external_system="sap",
+                            external_object_type="purchase_order",
+                            external_record_id="PO-4500019283",
+                            external_record_label="Q4 Enterprise Software PO",
+                            external_url="https://sap-api.example.com/po/4500019283",
+                            sync_direction="bidirectional",
+                            sync_status="synced",
+                            last_synced_at=timezone.now(),
+                            linked_by=user,
+                        )
+                    if len(tenant_docs) > 1:
+                        ExternalRecordLink.objects.create(
+                            tenant=tenant,
+                            connector=conn_sfdc,
+                            document=tenant_docs[1],
+                            party=first_party,
+                            external_system="salesforce",
+                            external_object_type="crm_opportunity",
+                            external_record_id="SFDC-OPP-90412",
+                            external_record_label="Global MSA Renewal",
+                            external_url="https://crm.example.com/opp/90412",
+                            sync_direction="bidirectional",
+                            sync_status="linked",
+                            linked_by=user,
+                        )
+
+                    DocumentSyncJob.objects.create(
+                        tenant=tenant,
+                        connector=conn_gdrive,
+                        target_folder=first_folder,
+                        job_type="delta_sync",
+                        direction="bidirectional",
+                        status="completed",
+                        started_at=timezone.now() - timezone.timedelta(minutes=12),
+                        completed_at=timezone.now() - timezone.timedelta(minutes=10),
+                        items_scanned=24,
+                        items_created=6,
+                        items_updated=4,
+                        items_skipped=14,
+                        conflicts_detected=0,
+                        cursor_before="cur_init",
+                        cursor_after="cur_20261127_01",
+                        triggered_by=user,
+                    )
+                    DocumentSyncJob.objects.create(
+                        tenant=tenant,
+                        connector=conn_email,
+                        target_folder=first_folder,
+                        job_type="email_ingest",
+                        direction="inbound",
+                        status="completed",
+                        started_at=timezone.now() - timezone.timedelta(minutes=5),
+                        completed_at=timezone.now() - timezone.timedelta(minutes=4),
+                        items_scanned=8,
+                        items_created=3,
+                        items_updated=0,
+                        items_skipped=5,
+                        triggered_by=user,
+                    )
+
+                    DocumentApiApp.objects.create(
+                        tenant=tenant,
+                        name="ERP Portal Embedded Picker & REST App",
+                        description="REST v1 and embedded UI widget integration for external portals.",
+                        app_type="rest_client",
+                        environment="sandbox",
+                        api_protocol="rest_v1",
+                        allowed_scopes="documents.read documents.write search.query",
+                        cors_origins_json=["https://portal.example.com"],
+                        sandbox_test_mode=True,
+                        sandbox_watermark_enabled=True,
+                        sdk_language="python",
+                        status="sandbox_active",
+                        request_count_30d=1420,
+                        webhook_trigger=first_webhook,
+                        owner=user,
+                    )
+                    DocumentApiApp.objects.create(
+                        tenant=tenant,
+                        name="Analytics GraphQL Query Service",
+                        description="GraphQL metadata and document discovery client.",
+                        app_type="graphql_client",
+                        environment="staging",
+                        api_protocol="graphql",
+                        allowed_scopes="documents.read search.query",
+                        graphql_introspection_enabled=True,
+                        sandbox_test_mode=True,
+                        sdk_language="typescript",
+                        status="review",
+                        request_count_30d=380,
+                        owner=user,
+                    )
 
                 self.stdout.write(self.style.SUCCESS(f"Successfully processed Document Management seeding for '{tenant.slug}'."))
 
