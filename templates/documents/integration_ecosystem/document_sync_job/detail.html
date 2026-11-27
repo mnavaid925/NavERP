@@ -18,6 +18,7 @@
     <div class="page-actions flex-wrap">
         <a href="{% url 'documents:document_sync_job_list' %}" class="btn btn-outline">Back to List</a>
         {% if user.is_superuser or user.is_tenant_admin %}
+        {% if job.status == "queued" or job.status == "failed" or job.status == "partial_success" %}
         <form method="post" action="{% url 'documents:document_sync_job_run' job.pk %}" class="inline">
             {% csrf_token %}
             <button type="submit" class="btn btn-primary">
@@ -25,7 +26,10 @@
                 <span>Run Sync Job</span>
             </button>
         </form>
+        {% endif %}
+        {% if job.status != "running" and job.status != "completed" %}
         <a href="{% url 'documents:document_sync_job_edit' job.pk %}" class="btn btn-outline">Edit</a>
+        {% endif %}
         {% endif %}
     </div>
 </div>
