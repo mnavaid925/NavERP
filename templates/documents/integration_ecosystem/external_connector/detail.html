@@ -50,11 +50,11 @@
 </div>
 
 {% if revealed_secret %}
-<div class="card mb-6 border-amber-300 bg-amber-50">
+<div class="card mb-6 border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/50">
     <div class="card-body">
-        <h3 class="font-semibold text-amber-900 mb-1">One-Time Credential Reveal</h3>
-        <p class="text-sm text-amber-800 mb-2">Copy this secret now; it is encrypted at rest and will not be displayed again.</p>
-        <code class="block p-2 bg-white border rounded text-xs font-mono select-all">{{ revealed_secret }}</code>
+        <h3 class="font-semibold text-amber-900 dark:text-amber-100 mb-1">One-Time Credential Reveal</h3>
+        <p class="text-sm text-amber-800 dark:text-amber-200 mb-2">Copy this secret now; it is encrypted at rest and will not be displayed again.</p>
+        <code class="block p-2 bg-white dark:bg-slate-900 border dark:border-slate-700 rounded text-xs font-mono select-all text-slate-900 dark:text-slate-100">{{ revealed_secret }}</code>
     </div>
 </div>
 {% endif %}
@@ -110,7 +110,7 @@
                     <tbody>
                         {% for job in recent_jobs %}
                         <tr>
-                            <td><a href="{% url 'documents:document_sync_job_detail' job.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ job.number }}</a></td>
+                            <td><a href="{% url 'documents:document_sync_job_detail' job.pk %}" class="font-mono text-xs text-blue-600 dark:text-blue-400 hover:underline">{{ job.number }}</a></td>
                             <td>{{ job.get_job_type_display }}</td>
                             <td><span class="badge {{ job.status_badge }}">{{ job.get_status_display }}</span></td>
                             <td>{{ job.items_created }} created / {{ job.items_updated }} updated</td>
@@ -138,7 +138,7 @@
                     <tbody>
                         {% for link in recent_links %}
                         <tr>
-                            <td><a href="{% url 'documents:external_record_link_detail' link.pk %}" class="font-mono text-xs text-blue-600 hover:underline">{{ link.number }}</a></td>
+                            <td><a href="{% url 'documents:external_record_link_detail' link.pk %}" class="font-mono text-xs text-blue-600 dark:text-blue-400 hover:underline">{{ link.number }}</a></td>
                             <td>{{ link.external_record_id }}</td>
                             <td>{{ link.document.title }}</td>
                             <td><span class="badge {{ link.sync_status_badge }}">{{ link.get_sync_status_display }}</span></td>
