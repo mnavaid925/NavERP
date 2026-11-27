@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}DMS API &amp; GraphQL Explorer — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:integration_hub' %}">Integration &amp; API Ecosystem</a>
+            <span>/</span>
+            <span>API &amp; GraphQL Explorer</span>
+        </div>
+        <h1 class="page-title">DMS REST &amp; GraphQL API Explorer</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:document_api_app_list' %}" class="btn btn-outline">API Apps</a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">GraphQL Schema Introspection</h2>
+            <span class="badge badge-info">Sandbox</span>
+        </div>
+        <div class="card-body">
+            <pre class="p-3 bg-slate-900 text-slate-100 rounded text-xs overflow-x-auto"><code>{{ graphql_schema_sdl }}</code></pre>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">REST v1 Live Tenant Preview</h2>
+            <span class="badge badge-green">GET /documents/integrations/api/v1/documents/</span>
+        </div>
+        <div class="card-body">
+            {% if selected_app %}
+            <p class="text-sm mb-3">Active App Context: <strong>{{ selected_app.number }} — {{ selected_app.name }}</strong> ({{ selected_app.get_environment_display }})</p>
+            {% endif %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {% for doc in sample_documents %}
+                        <tr>
+                            <td class="font-mono text-xs">{{ doc.number }}</td>
+                            <td>{{ doc.title }}</td>
+                            <td>{{ doc.document_type }}</td>
+                            <td>{{ doc.status }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-muted text-sm">No documents in tenant yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
