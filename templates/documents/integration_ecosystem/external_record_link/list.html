@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}External Record Links — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:integration_hub' %}">Integration &amp; API Ecosystem</a>
+            <span>/</span>
+            <span>External Record Links</span>
+        </div>
+        <h1 class="page-title">External Record Links</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:external_connector_list' %}" class="btn btn-outline">Connectors</a>
+        <a href="{% url 'documents:external_record_link_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>Link External Record</span>
+        </a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="link-2"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Total Links</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle-2"></i></div>
+        <div>
+            <div class="stat-value">{{ synced_count }}</div>
+            <div class="stat-label">Synced</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="building-2"></i></div>
+        <div>
+            <div class="stat-value">{{ erp_count }} / {{ crm_count }}</div>
+            <div class="stat-label">ERP / CRM Links</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="alert-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ conflict_count }}</div>
+            <div class="stat-label">Conflicts</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DERL-, Record ID, Document..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_external_system">System</label>
+                <select id="id_external_system" name="external_system" class="form-select w-full">
+                    <option value="">All Systems</option>
+                    {% for val, label in system_choices %}
+                    <option value="{{ val }}" {% if external_system == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_external_object_type">Object Type</label>
+                <select id="id_external_object_type" name="external_object_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in object_type_choices %}
+                    <option value="{{ val }}" {% if external_object_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_sync_status">Sync Status</label>
+                <select id="id_sync_status" name="sync_status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if sync_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:external_record_link_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if links %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>System</th>
+                        <th>Object &amp; Record ID</th>
+                        <th>Document</th>
+                        <th>Party</th>
+                        <th>Sync Status</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in links %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>{{ item.get_external_system_display }}</td>
+                        <td>
+                            <a href="{% url 'documents:external_record_link_detail' item.pk %}" class="font-medium text-blue-600 hover:underline">{{ item.external_record_id }}</a>
+                            <div class="text-xs text-muted">{{ item.get_external_object_type_display }}{% if item.external_record_label %} — {{ item.external_record_label }}{% endif %}</div>
+                        </td>
+                        <td>{{ item.document.number }} — {{ item.document.title }}</td>
+                        <td>{% if item.party %}{{ item.party.name }}{% else %}—{% endif %}</td>
+                        <td><span class="badge {{ item.sync_status_badge }}">{{ item.get_sync_status_display }}</span></td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:external_record_link_detail' item.pk %}" class="btn btn-icon btn-outline" title="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                <a href="{% url 'documents:external_record_link_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <form method="post" action="{% url 'documents:external_record_link_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete link {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&external_system={{ external_system|urlencode }}&external_object_type={{ external_object_type|urlencode }}&sync_status={{ sync_status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&external_system={{ external_system|urlencode }}&external_object_type={{ external_object_type|urlencode }}&sync_status={{ sync_status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="link-2"></i>
+            <h3>No external record links found</h3>
+            <p>Link DMS documents to SAP, NetSuite, Salesforce, HubSpot, Outlook, or cloud files.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
