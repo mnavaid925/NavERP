@@ -3628,6 +3628,19 @@ LIVE_LINKS = {
         # Extra live leaves:
         "Process Execution Instances": "documents:process_instance_list",
     },
+    # 13.12 Integration & API Ecosystem
+    "13.12": {
+        "ERP Integration": "documents:external_record_link_list?external_system=sap",
+        "CRM Connectivity": "documents:external_record_link_list?external_system=salesforce",
+        "Email & Calendar Systems": "documents:external_connector_list?connector_family=email_calendar",
+        "Cloud Storage Connectors": "documents:document_sync_job_list",
+        "Custom API & SDK": "documents:document_api_app_list",
+        # Extra live leaves:
+        "External Connectors": "documents:external_connector_list",
+        "External Record Links": "documents:external_record_link_list",
+        "API & GraphQL Explorer": "documents:document_api_explorer",
+        "Integration Hub": "documents:integration_hub",
+    },
 
 
 
