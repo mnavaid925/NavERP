@@ -86,6 +86,12 @@ class DocumentExternalConnectorForm(TenantUniqueMixin, TenantModelForm):
             self.fields["on_ingest_process"].queryset = DocumentProcessDefinition.objects.filter(
                 tenant=self.tenant
             ).order_by("name")
+        else:
+            self.fields["core_connector"].queryset = ConnectorDefinition.objects.none()
+            self.fields["mapping_template"].queryset = MappingTemplate.objects.none()
+            self.fields["default_folder"].queryset = DocumentFolder.objects.none()
+            self.fields["default_schema"].queryset = MetadataSchema.objects.none()
+            self.fields["on_ingest_process"].queryset = DocumentProcessDefinition.objects.none()
 
     def clean(self):
         cleaned = super().clean()
