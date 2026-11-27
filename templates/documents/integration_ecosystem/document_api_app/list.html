@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Document API Apps &amp; Sandboxes — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:integration_hub' %}">Integration &amp; API Ecosystem</a>
+            <span>/</span>
+            <span>API Apps &amp; SDKs</span>
+        </div>
+        <h1 class="page-title">Custom API Apps &amp; Developer Sandboxes</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:document_api_explorer' %}" class="btn btn-outline">
+            <i data-lucide="terminal"></i>
+            <span>API &amp; GraphQL Explorer</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:document_api_app_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>Register API App</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="code-2"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Registered Apps</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ live_count }}</div>
+            <div class="stat-label">Live Production</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="flask-conical"></i></div>
+        <div>
+            <div class="stat-value">{{ sandbox_count }}</div>
+            <div class="stat-label">Sandbox Apps</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="activity"></i></div>
+        <div>
+            <div class="stat-value">{{ total_requests_30d }}</div>
+            <div class="stat-label">Requests (30d)</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Name, DAPP-, scopes..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_app_type">App Type</label>
+                <select id="id_app_type" name="app_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in app_type_choices %}
+                    <option value="{{ val }}" {% if app_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_environment">Environment</label>
+                <select id="id_environment" name="environment" class="form-select w-full">
+                    <option value="">All Environments</option>
+                    {% for val, label in environment_choices %}
+                    <option value="{{ val }}" {% if environment == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:document_api_app_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if apps %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Protocol</th>
+                        <th>Environment</th>
+                        <th>Status</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in apps %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:document_api_app_detail' item.pk %}" class="font-medium text-blue-600 hover:underline">{{ item.name }}</a>
+                            <div class="text-xs text-muted font-mono">{{ item.allowed_scopes }}</div>
+                        </td>
+                        <td>{{ item.get_app_type_display }}</td>
+                        <td>{{ item.get_api_protocol_display }}</td>
+                        <td><span class="badge {{ item.environment_badge }}">{{ item.get_environment_display }}</span></td>
+                        <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:document_api_app_detail' item.pk %}" class="btn btn-icon btn-outline" title="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <a href="{% url 'documents:document_api_app_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:document_api_app_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete API app {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&app_type={{ app_type|urlencode }}&environment={{ environment|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&app_type={{ app_type|urlencode }}&environment={{ environment|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="code-2"></i>
+            <h3>No API apps registered</h3>
+            <p>Register REST, GraphQL, CMIS, or developer sandbox applications for DMS integration.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
