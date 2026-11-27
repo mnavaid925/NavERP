@@ -130,6 +130,12 @@ def document_sync_job_detail(request, pk):
 @tenant_admin_required
 def document_sync_job_edit(request, pk):
     job = documents_object(request, DocumentSyncJob, pk)
+    if job.status in ("running", "completed"):
+        messages.error(
+            request,
+            f"Sync job {job.number} cannot be edited in status {job.get_status_display()}.",
+        )
+        return redirect("documents:document_sync_job_detail", pk=job.pk)
     if request.method == "POST":
         form = DocumentSyncJobForm(request.POST, instance=job, tenant=request.tenant)
         if form.is_valid():
@@ -157,6 +163,12 @@ def document_sync_job_edit(request, pk):
 @require_POST
 def document_sync_job_delete(request, pk):
     job = documents_object(request, DocumentSyncJob, pk)
+    if job.status in ("running", "completed"):
+        messages.error(
+            request,
+            f"Sync job {job.number} cannot be deleted in status {job.get_status_display()}.",
+        )
+        return redirect("documents:document_sync_job_detail", pk=job.pk)
     label = job.number
     write_audit_log(
         request.user,
@@ -179,6 +191,12 @@ def document_sync_job_run(request, pk):
         pk,
         select_related=("connector",),
     )
+    if job.status not in ("queued", "failed", "partial_success"):
+        messages.error(
+            request,
+            f"Sync job {job.number} cannot be run in status {job.get_status_display()}.",
+        )
+        return redirect("documents:document_sync_job_detail", pk=job.pk)
     job.execute_simulated_run()
     write_audit_log(
         request.user,
