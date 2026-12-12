@@ -3641,6 +3641,18 @@ LIVE_LINKS = {
         "API & GraphQL Explorer": "documents:document_api_explorer",
         "Integration Hub": "documents:integration_hub",
     },
+    # 13.13 Mobile Document Access. Each bullet maps to the page that actually holds it:
+    # devices carry the native-app enrolment and the secure-container controls
+    # (encryption, biometrics, corporate/personal separation, remote wipe), capture jobs
+    # hold the camera-scan + OCR pipeline, approval actions hold one-tap approvals and
+    # mobile signatures, and notifications hold the push/alert feed.
+    "13.13": {
+        "Native Mobile Apps": "documents:mobile_device_list",
+        "Mobile Capture & Scanning": "documents:mobile_capture_job_list",
+        "Mobile Approval & Signing": "documents:mobile_approval_action_list",
+        "Push Notifications & Alerts": "documents:mobile_notification_list",
+        "Secure Mobile Container": "documents:mobile_device_list?managed_mode=corporate",
+    },
 
 
 
