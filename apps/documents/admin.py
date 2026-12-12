@@ -66,6 +66,12 @@ from apps.documents.models.IntegrationEcosystem.ExternalRecordLinks import (
 )
 from apps.documents.models.IntegrationEcosystem.DocumentSyncJobs import DocumentSyncJob
 from apps.documents.models.IntegrationEcosystem.DocumentApiApps import DocumentApiApp
+from apps.documents.models.MobileDocumentAccess.MobileApprovalActions import (
+    MobileApprovalAction,
+)
+from apps.documents.models.MobileDocumentAccess.MobileCaptureJobs import MobileCaptureJob
+from apps.documents.models.MobileDocumentAccess.MobileDevices import MobileDevice
+from apps.documents.models.MobileDocumentAccess.MobileNotifications import MobileNotification
 from apps.documents.models.WorkflowAutomation.DocumentWebhookTriggers import (
     DocumentWebhookTrigger,
 )
@@ -612,6 +618,43 @@ class DocumentApiAppAdmin(_WorkflowAdminDeferMixin, admin.ModelAdmin):
     defer_changelist_fields = ("description", "cors_origins_json", "sample_payload_json")
     search_fields = ("number", "name", "allowed_scopes")
     readonly_fields = ("number", "last_request_at", "request_count_30d", "created_at", "updated_at")
+
+
+@admin.register(MobileDevice)
+class MobileDeviceAdmin(admin.ModelAdmin):
+    list_display = ("number", "device_name", "platform", "managed_mode", "status", "owner", "last_seen_at", "tenant")
+    list_filter = ("platform", "managed_mode", "status", "tenant")
+    list_select_related = ("tenant", "owner")
+    search_fields = ("number", "device_name", "os_version")
+    readonly_fields = ("number", "created_at", "updated_at")
+
+
+@admin.register(MobileCaptureJob)
+class MobileCaptureJobAdmin(admin.ModelAdmin):
+    list_display = ("number", "title", "source", "pages_captured", "ocr_status", "status", "device", "tenant")
+    list_filter = ("source", "ocr_status", "status", "tenant")
+    list_select_related = ("tenant", "device", "document", "captured_by")
+    defer_changelist_fields = ("ocr_text",)
+    search_fields = ("number", "title")
+    readonly_fields = ("number", "created_at", "updated_at")
+
+
+@admin.register(MobileApprovalAction)
+class MobileApprovalActionAdmin(admin.ModelAdmin):
+    list_display = ("number", "approval_request", "action", "status", "biometric_verified", "signature_captured", "acted_by", "tenant")
+    list_filter = ("action", "status", "biometric_verified", "tenant")
+    list_select_related = ("tenant", "approval_request", "device", "acted_by")
+    search_fields = ("number", "approval_request__number")
+    readonly_fields = ("number", "created_at", "updated_at")
+
+
+@admin.register(MobileNotification)
+class MobileNotificationAdmin(admin.ModelAdmin):
+    list_display = ("number", "title", "category", "priority", "status", "recipient", "due_at", "tenant")
+    list_filter = ("category", "priority", "status", "tenant")
+    list_select_related = ("tenant", "device", "recipient", "document")
+    search_fields = ("number", "title", "message")
+    readonly_fields = ("number", "created_at", "updated_at")
 
 
 
