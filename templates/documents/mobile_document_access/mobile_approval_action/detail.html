@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ action.number }} — Mobile Approval Action — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:mobile_approval_action_list' %}">Mobile Approvals</a>
+            <span>/</span>
+            <span>{{ action.number }}</span>
+        </div>
+        <h1 class="page-title">Mobile Approval Action {{ action.number }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:mobile_approval_action_list' %}" class="btn btn-outline">Back to List</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:mobile_approval_action_edit' action.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <form method="post" action="{% url 'documents:mobile_approval_action_delete' action.pk %}" class="inline" onsubmit="return confirm('Delete approval action {{ action.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Action Profile</h2>
+            <div class="flex gap-2">
+                <span class="badge {{ action.action_badge }}">{{ action.get_action_display }}</span>
+                <span class="badge {{ action.status_badge }}">{{ action.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Action Number</span><span class="font-mono">{{ action.number }}</span></div>
+            <div><span class="text-muted block">Approval Request</span><span><a href="{% url 'documents:approval_request_detail' action.approval_request.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ action.approval_request.number }}</a></span></div>
+            <div><span class="text-muted block">Device</span><span>{% if action.device %}<a href="{% url 'documents:mobile_device_detail' action.device.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ action.device.device_name }}</a>{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Acted By</span><span>{{ action.acted_by.get_full_name|default:action.acted_by.username }}</span></div>
+            <div><span class="text-muted block">Biometric Verified</span><span class="badge {% if action.biometric_verified %}badge-green{% else %}badge-slate{% endif %}">{{ action.biometric_verified|yesno:"Yes,No" }}</span></div>
+            <div><span class="text-muted block">Signature Captured</span><span class="badge {% if action.signature_captured %}badge-green{% else %}badge-slate{% endif %}">{{ action.signature_captured|yesno:"Yes,No" }}</span></div>
+            <div><span class="text-muted block">Acted At</span><span>{{ action.acted_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            {% if action.decision_note %}
+            <div class="sm:col-span-2"><span class="text-muted block">Decision Note</span><span>{{ action.decision_note }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Security Context</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div class="flex items-center justify-between"><span class="text-muted">Biometric Authentication</span><span class="badge {% if action.biometric_verified %}badge-green{% else %}badge-amber{% endif %}">{{ action.biometric_verified|yesno:"Verified,Not Verified" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Mobile Signature</span><span class="badge {% if action.signature_captured %}badge-green{% else %}badge-slate{% endif %}">{{ action.signature_captured|yesno:"Captured,Not Captured" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Recorded</span><span class="text-xs text-muted">{{ action.created_at|date:"M d, Y H:i" }}</span></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
