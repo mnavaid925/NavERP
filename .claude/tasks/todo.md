@@ -41879,6 +41879,33 @@ apps/quality/
 - **Gaps**: Tracked in `.agents/tasks/gaps-documents-13.12.md`.
 - **Status**: Complete & Closed.
 
+---
+
+# 13.13 Mobile Document Access
+
+## Build
+- [x] Contract frozen: `.claude/tasks/contract-documents-13.13.md`
+- [x] 4 models in `apps/documents/models/MobileDocumentAccess/` (`MobileDevice` [MDEV-], `MobileCaptureJob` [MCAP-], `MobileApprovalAction` [MAPR-], `MobileNotification` [MNTF-])
+- [x] Forms / views / urls packages + re-export blocks
+- [x] 12 templates under `templates/documents/mobile_document_access/`
+- [x] Admin registration, `LIVE_LINKS["13.13"]`, seeder extension
+- [x] Migration `0027_mobiledevice_mobilecapturejob_mobileapprovalaction_and_more.py`
+- [x] `migrate`, `seed_documents` x2 (idempotent), `manage.py check`, `makemigrations --check` clean
+- [x] Smoke sweep as `admin_acme`: all 20 new pages 200, junk params, page 2, cross-tenant IDOR -> 404, no `{#`/`{% comment` leaks
+- [x] Sidebar shows `13.13` Live (all 5 NavERP.md bullets resolve)
+- [x] Tests: `test_mobile_document_access_{models,forms,views,security}.py` (18 tests, green)
+
+## Close-out
+- [x] Update `.claude/skills/documents/SKILL.md` and `README.md`
+- [x] Record gaps in `.agents/tasks/gaps-documents-13.13.md`
+- [~] Six-reviewer pass / `code-fixer` agent: the reviewer agent roles are not available in this runtime; verification was done inline instead (smoke sweep + full documents suite + `manage.py check`). Run `/sqa-review documents` for a formal multi-pass review.
+
+## Review notes
+- **Migrations**: `0027_...` applied cleanly; `makemigrations --check --dry-run documents` -> "No changes detected".
+- **Tests**: 18 new 13.13 tests; full unfiltered `pytest apps/documents/tests/` run as the regression gate.
+- **Gaps**: `.agents/tasks/gaps-documents-13.13.md` (native client + push transport; OCR worker execution).
+- **Status**: Built, seeded, smoke-tested and documented; formal 6-reviewer pass deferred to `/sqa-review`.
+
 
 
 
