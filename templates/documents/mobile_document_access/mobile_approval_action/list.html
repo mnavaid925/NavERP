@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Mobile Approval &amp; Signing — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <span>Mobile Document Access</span>
+            <span>/</span>
+            <span>Approval &amp; Signing</span>
+        </div>
+        <h1 class="page-title">Mobile Approval &amp; Signing</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:mobile_device_list' %}" class="btn btn-outline">
+            <i data-lucide="smartphone"></i>
+            <span>Devices</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:mobile_approval_action_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>Record Action</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="stamp"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Approval Actions</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ completed_count }}</div>
+            <div class="stat-label">Completed</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="fingerprint"></i></div>
+        <div>
+            <div class="stat-value">{{ biometric_count }}</div>
+            <div class="stat-label">Biometric Verified</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="clock"></i></div>
+        <div>
+            <div class="stat-value">{{ pending_count }}</div>
+            <div class="stat-label">Pending</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="MAPR-, request, approver..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_action">Action</label>
+                <select id="id_action" name="action" class="form-select w-full">
+                    <option value="">All Actions</option>
+                    {% for val, label in action_choices %}
+                    <option value="{{ val }}" {% if action == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:mobile_approval_action_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if actions %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Approval Request</th>
+                        <th>Action</th>
+                        <th>Device</th>
+                        <th>Biometric</th>
+                        <th>Status</th>
+                        <th>Acted At</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in actions %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:mobile_approval_action_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.approval_request.number }}</a>
+                            <div class="text-xs text-muted">{{ item.approval_request.stage_name }}</div>
+                        </td>
+                        <td><span class="badge {{ item.action_badge }}">{{ item.get_action_display }}</span></td>
+                        <td class="text-xs">{{ item.device.device_name|default:"—" }}</td>
+                        <td>{% if item.biometric_verified %}<span class="badge badge-green">Verified</span>{% else %}<span class="badge badge-slate">No</span>{% endif %}</td>
+                        <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                        <td class="text-xs text-muted">{{ item.acted_at|date:"M d, Y H:i"|default:"—" }}</td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:mobile_approval_action_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <a href="{% url 'documents:mobile_approval_action_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:mobile_approval_action_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete approval action {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&action={{ action|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&action={{ action|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="stamp"></i>
+            <h3>No approval actions recorded</h3>
+            <p>One-tap approvals and mobile signatures captured from registered devices will appear here.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
