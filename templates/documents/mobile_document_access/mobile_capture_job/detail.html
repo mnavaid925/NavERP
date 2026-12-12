@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ job.number }} — {{ job.title }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:mobile_capture_job_list' %}">Capture Jobs</a>
+            <span>/</span>
+            <span>{{ job.number }}</span>
+        </div>
+        <h1 class="page-title">{{ job.title }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:mobile_capture_job_list' %}" class="btn btn-outline">Back to List</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:mobile_capture_job_edit' job.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <form method="post" action="{% url 'documents:mobile_capture_job_delete' job.pk %}" class="inline" onsubmit="return confirm('Delete capture job {{ job.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Capture Job</h2>
+            <div class="flex gap-2">
+                <span class="badge {{ job.ocr_badge }}">OCR: {{ job.get_ocr_status_display }}</span>
+                <span class="badge {{ job.status_badge }}">{{ job.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Job Number</span><span class="font-mono">{{ job.number }}</span></div>
+            <div><span class="text-muted block">Source</span><span>{{ job.get_source_display }}</span></div>
+            <div><span class="text-muted block">Pages Captured</span><span>{{ job.pages_captured }}</span></div>
+            <div><span class="text-muted block">Captured At</span><span>{{ job.captured_at|date:"M d, Y H:i" }}</span></div>
+            <div><span class="text-muted block">Auto-Crop</span><span>{{ job.auto_crop|yesno:"Enabled,Disabled" }}</span></div>
+            <div><span class="text-muted block">Perspective Correction</span><span>{{ job.perspective_correction|yesno:"Enabled,Disabled" }}</span></div>
+            <div><span class="text-muted block">OCR Enabled</span><span>{{ job.ocr_enabled|yesno:"Enabled,Disabled" }}</span></div>
+            <div><span class="text-muted block">Captured By</span><span>{{ job.captured_by.get_full_name|default:job.captured_by.username }}</span></div>
+            {% if job.notes %}
+            <div class="sm:col-span-2"><span class="text-muted block">Notes</span><span>{{ job.notes }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Links</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div><span class="text-muted block">Device</span><span>{% if job.device %}<a href="{% url 'documents:mobile_device_detail' job.device.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ job.device.device_name }}</a>{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Document</span><span>{% if job.document %}<a href="{% url 'documents:document_detail' job.document.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ job.document.number }} — {{ job.document.title }}</a>{% else %}Not linked{% endif %}</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Extracted OCR Text</h2>
+    </div>
+    <div class="card-body">
+        {% if job.ocr_text %}
+        <pre class="p-3 bg-slate-900 text-slate-100 rounded text-xs overflow-x-auto whitespace-pre-wrap">{{ job.ocr_text }}</pre>
+        {% else %}
+        <p class="text-muted text-sm">No OCR text captured for this job.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
