@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Push Notifications &amp; Alerts — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <span>Mobile Document Access</span>
+            <span>/</span>
+            <span>Push Notifications &amp; Alerts</span>
+        </div>
+        <h1 class="page-title">Push Notifications &amp; Alerts</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:mobile_device_list' %}" class="btn btn-outline">
+            <i data-lucide="smartphone"></i>
+            <span>Devices</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:mobile_notification_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Notification</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="bell"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Notifications</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="mail-open"></i></div>
+        <div>
+            <div class="stat-value">{{ unread_count }}</div>
+            <div class="stat-label">Unread</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="alert-triangle"></i></div>
+        <div>
+            <div class="stat-value">{{ critical_count }}</div>
+            <div class="stat-label">Critical Priority</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="clock"></i></div>
+        <div>
+            <div class="stat-value">{{ queued_count }}</div>
+            <div class="stat-label">Queued</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Title, MNTF-, recipient..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_category">Category</label>
+                <select id="id_category" name="category" class="form-select w-full">
+                    <option value="">All Categories</option>
+                    {% for val, label in category_choices %}
+                    <option value="{{ val }}" {% if category == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_priority">Priority</label>
+                <select id="id_priority" name="priority" class="form-select w-full">
+                    <option value="">All Priorities</option>
+                    {% for val, label in priority_choices %}
+                    <option value="{{ val }}" {% if priority == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:mobile_notification_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if notifications %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Title</th>
+                        <th>Category</th>
+                        <th>Priority</th>
+                        <th>Recipient</th>
+                        <th>Status</th>
+                        <th>Due</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in notifications %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:mobile_notification_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.title }}</a>
+                            <div class="text-xs text-muted">{{ item.device.device_name|default:"No device" }}</div>
+                        </td>
+                        <td>{{ item.get_category_display }}</td>
+                        <td><span class="badge {{ item.priority_badge }}">{{ item.get_priority_display }}</span></td>
+                        <td>{% if item.recipient %}{{ item.recipient.get_full_name|default:item.recipient.username }}{% else %}—{% endif %}</td>
+                        <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                        <td class="text-xs text-muted">{{ item.due_at|date:"M d, Y H:i"|default:"—" }}</td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:mobile_notification_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <a href="{% url 'documents:mobile_notification_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:mobile_notification_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete notification {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&category={{ category|urlencode }}&priority={{ priority|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&category={{ category|urlencode }}&priority={{ priority|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="bell"></i>
+            <h3>No mobile notifications</h3>
+            <p>Document assignment, approval request, and deadline reminder pushes will appear here.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
