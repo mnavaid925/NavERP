@@ -423,6 +423,28 @@ from apps.documents.views.IntegrationEcosystem.DocumentApiApps import (
 from apps.documents.views.IntegrationEcosystem.IntegrationHub import (
     integration_hub,
 )
+from apps.documents.views.MobileDocumentAccess import (
+    mobile_approval_action_create,
+    mobile_approval_action_delete,
+    mobile_approval_action_detail,
+    mobile_approval_action_edit,
+    mobile_approval_action_list,
+    mobile_capture_job_create,
+    mobile_capture_job_delete,
+    mobile_capture_job_detail,
+    mobile_capture_job_edit,
+    mobile_capture_job_list,
+    mobile_device_create,
+    mobile_device_delete,
+    mobile_device_detail,
+    mobile_device_edit,
+    mobile_device_list,
+    mobile_notification_create,
+    mobile_notification_delete,
+    mobile_notification_detail,
+    mobile_notification_edit,
+    mobile_notification_list,
+)
 
 __all__ = [
     # VersionControl - Documents
@@ -757,4 +779,24 @@ __all__ = [
     "api_v1_documents_list",
     "api_v1_document_detail",
     "integration_hub",
+    "mobile_device_list",
+    "mobile_device_create",
+    "mobile_device_detail",
+    "mobile_device_edit",
+    "mobile_device_delete",
+    "mobile_capture_job_list",
+    "mobile_capture_job_create",
+    "mobile_capture_job_detail",
+    "mobile_capture_job_edit",
+    "mobile_capture_job_delete",
+    "mobile_approval_action_list",
+    "mobile_approval_action_create",
+    "mobile_approval_action_detail",
+    "mobile_approval_action_edit",
+    "mobile_approval_action_delete",
+    "mobile_notification_list",
+    "mobile_notification_create",
+    "mobile_notification_detail",
+    "mobile_notification_edit",
+    "mobile_notification_delete",
 ]
