@@ -58,6 +58,10 @@ from apps.documents.models import (
     DraftCollaboration,
     ExternalRecordLink,
     MetadataSchema,
+    MobileApprovalAction,
+    MobileCaptureJob,
+    MobileDevice,
+    MobileNotification,
     RecordDeclaration,
     RetentionSchedule,
     StorageVolume,
@@ -81,6 +85,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options.get("flush"):
             self.stdout.write("Flushing documents module data...")
+            MobileNotification.objects.all().delete()
+            MobileApprovalAction.objects.all().delete()
+            MobileCaptureJob.objects.all().delete()
+            MobileDevice.objects.all().delete()
             DocumentApiApp.objects.all().delete()
             DocumentSyncJob.objects.all().delete()
             ExternalRecordLink.objects.all().delete()
@@ -2733,6 +2741,224 @@ class Command(BaseCommand):
                         status="review",
                         request_count_30d=380,
                         owner=user,
+                    )
+
+                # ---------------------------------------------------------
+                # 13.13 Mobile Document Access Demo Data
+                # ---------------------------------------------------------
+                if not MobileDevice.objects.filter(tenant=tenant).exists():
+                    self.stdout.write(f"Seeding 13.13 Mobile Document Access records for '{tenant.slug}'...")
+                    mobile_docs = list(Document.objects.filter(tenant=tenant).order_by("created_at")[:4])
+                    mobile_approval_request = DocumentApprovalRequest.objects.filter(tenant=tenant).first()
+                    now = timezone.now()
+
+                    device_iphone = MobileDevice.objects.create(
+                        tenant=tenant,
+                        device_name="iPhone 15 Pro - Legal Counsel",
+                        platform="ios",
+                        os_version="iOS 18.2",
+                        app_version="3.0.0",
+                        managed_mode="corporate",
+                        status="active",
+                        owner=user,
+                        push_enabled=True,
+                        biometric_enabled=True,
+                        offline_access_enabled=True,
+                        container_encrypted=True,
+                        corporate_data_separation=True,
+                        last_seen_at=now - timezone.timedelta(minutes=12),
+                    )
+                    device_pixel = MobileDevice.objects.create(
+                        tenant=tenant,
+                        device_name="Pixel 9 - Procurement Lead",
+                        platform="android",
+                        os_version="Android 15",
+                        app_version="3.0.0",
+                        managed_mode="byod",
+                        status="active",
+                        owner=user,
+                        push_enabled=True,
+                        biometric_enabled=True,
+                        offline_access_enabled=True,
+                        container_encrypted=True,
+                        corporate_data_separation=True,
+                        last_seen_at=now - timezone.timedelta(hours=3),
+                    )
+                    device_ipad = MobileDevice.objects.create(
+                        tenant=tenant,
+                        device_name="iPad Air - Records Room Kiosk",
+                        platform="ios",
+                        os_version="iPadOS 18.1",
+                        app_version="2.9.4",
+                        managed_mode="shared",
+                        status="suspended",
+                        owner=user,
+                        push_enabled=False,
+                        biometric_enabled=False,
+                        offline_access_enabled=False,
+                        container_encrypted=True,
+                        corporate_data_separation=True,
+                        last_seen_at=now - timezone.timedelta(days=6),
+                    )
+                    MobileDevice.objects.create(
+                        tenant=tenant,
+                        device_name="Galaxy Tab - Field Auditor",
+                        platform="android",
+                        os_version="Android 14",
+                        app_version="3.0.0",
+                        managed_mode="corporate",
+                        status="pending",
+                        owner=user,
+                        push_enabled=True,
+                        biometric_enabled=True,
+                        offline_access_enabled=True,
+                        container_encrypted=True,
+                        corporate_data_separation=True,
+                    )
+
+                    capture1 = MobileCaptureJob.objects.create(
+                        tenant=tenant,
+                        title="Vendor NDA intake scan",
+                        source="camera_scan",
+                        pages_captured=6,
+                        auto_crop=True,
+                        perspective_correction=True,
+                        ocr_enabled=True,
+                        ocr_status="completed",
+                        ocr_text="MUTUAL NON-DISCLOSURE AGREEMENT\nEffective Date: 2026-11-02\nVendor: Northwind Components Ltd.",
+                        status="completed",
+                        device=device_iphone,
+                        document=mobile_docs[0] if mobile_docs else None,
+                        captured_by=user,
+                        captured_at=now - timezone.timedelta(hours=5),
+                    )
+                    capture2 = MobileCaptureJob.objects.create(
+                        tenant=tenant,
+                        title="Signed lease amendment - page 2",
+                        source="photo_library",
+                        pages_captured=2,
+                        auto_crop=True,
+                        perspective_correction=True,
+                        ocr_enabled=True,
+                        ocr_status="processing",
+                        status="processing",
+                        device=device_pixel,
+                        document=mobile_docs[1] if len(mobile_docs) > 1 else None,
+                        captured_by=user,
+                        captured_at=now - timezone.timedelta(minutes=40),
+                    )
+                    MobileCaptureJob.objects.create(
+                        tenant=tenant,
+                        title="ISO certificate whiteboard photo",
+                        source="camera_scan",
+                        pages_captured=1,
+                        auto_crop=False,
+                        perspective_correction=True,
+                        ocr_enabled=True,
+                        ocr_status="failed",
+                        status="failed",
+                        device=device_ipad,
+                        captured_by=user,
+                        captured_at=now - timezone.timedelta(days=2),
+                        notes="Glare on the certificate seal - retake required.",
+                    )
+                    MobileCaptureJob.objects.create(
+                        tenant=tenant,
+                        title="Supplier insurance certificate batch",
+                        source="file_import",
+                        pages_captured=12,
+                        auto_crop=False,
+                        perspective_correction=False,
+                        ocr_enabled=False,
+                        ocr_status="skipped",
+                        status="review",
+                        device=device_pixel,
+                        captured_by=user,
+                        captured_at=now - timezone.timedelta(hours=1),
+                    )
+
+                    if mobile_approval_request is not None:
+                        MobileApprovalAction.objects.create(
+                            tenant=tenant,
+                            approval_request=mobile_approval_request,
+                            device=device_iphone,
+                            action="approve",
+                            status="completed",
+                            biometric_verified=True,
+                            decision_note="Reviewed on mobile - approved.",
+                            acted_by=user,
+                            acted_at=now - timezone.timedelta(hours=2),
+                        )
+                        MobileApprovalAction.objects.create(
+                            tenant=tenant,
+                            approval_request=mobile_approval_request,
+                            device=device_pixel,
+                            action="sign",
+                            status="completed",
+                            biometric_verified=True,
+                            signature_captured=True,
+                            decision_note="Signed from the Pixel during the vendor call.",
+                            acted_by=user,
+                            acted_at=now - timezone.timedelta(hours=1),
+                        )
+                        MobileApprovalAction.objects.create(
+                            tenant=tenant,
+                            approval_request=mobile_approval_request,
+                            device=device_ipad,
+                            action="request_changes",
+                            status="pending",
+                            biometric_verified=False,
+                            decision_note="Clause 4 needs legal redline before signing.",
+                            acted_by=user,
+                        )
+
+                    MobileNotification.objects.create(
+                        tenant=tenant,
+                        title="NDA assigned for review",
+                        message="Vendor NDA intake scan is ready for your review.",
+                        category="document_assigned",
+                        priority="high",
+                        status="read",
+                        device=device_iphone,
+                        recipient=user,
+                        document=mobile_docs[0] if mobile_docs else None,
+                        sent_at=now - timezone.timedelta(hours=4, minutes=50),
+                        read_at=now - timezone.timedelta(hours=4, minutes=20),
+                    )
+                    MobileNotification.objects.create(
+                        tenant=tenant,
+                        title="Approval requested: lease amendment",
+                        message="One-tap approval requested for the lease amendment.",
+                        category="approval_requested",
+                        priority="critical",
+                        status="delivered",
+                        device=device_pixel,
+                        recipient=user,
+                        document=mobile_docs[1] if len(mobile_docs) > 1 else None,
+                        due_at=now + timezone.timedelta(hours=20),
+                        sent_at=now - timezone.timedelta(minutes=35),
+                    )
+                    MobileNotification.objects.create(
+                        tenant=tenant,
+                        title="Retention deadline approaching",
+                        message="A controlled record hits its retention cutoff in 3 days.",
+                        category="deadline_reminder",
+                        priority="normal",
+                        status="queued",
+                        device=device_iphone,
+                        recipient=user,
+                        due_at=now + timezone.timedelta(days=3),
+                    )
+                    MobileNotification.objects.create(
+                        tenant=tenant,
+                        title="Device suspended: kiosk offline",
+                        message="iPad Air kiosk has not synced for 6 days - container suspended.",
+                        category="security_alert",
+                        priority="high",
+                        status="sent",
+                        device=device_ipad,
+                        recipient=user,
+                        sent_at=now - timezone.timedelta(days=1),
                     )
 
                 self.stdout.write(self.style.SUCCESS(f"Successfully processed Document Management seeding for '{tenant.slug}'."))
