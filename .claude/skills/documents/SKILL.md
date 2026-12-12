@@ -397,6 +397,25 @@ Shared base in `models/_base.py`:
   - Helpers: `generate_manifest()`, `seal_package()`, `set_passcode(raw)`, `check_passcode(raw)`, `is_expired`, `is_valid`, `revoke(user, reason)`.
   - Indexes: composite indexes on `(tenant, -created_at)`, `(tenant, is_portal_active, expires_at)`, unique on `access_token`.
 
+### 13.13 MobileDocumentAccess (`apps/documents/models/MobileDocumentAccess/`)
+
+- **`MobileDevices.py`** — `MobileDevice` (`NUMBER_PREFIX = "MDEV"`), extends `TenantNumbered`:
+  - Native iOS/Android app registry with secure-container controls.
+  - `device_name`, `platform` (ios, android), `os_version`, `app_version`, `managed_mode` (corporate, byod, shared), `status` (pending, active, suspended, wipe_requested, wiped).
+  - `owner` (FK `settings.AUTH_USER_MODEL`, PROTECT), `push_enabled`, `biometric_enabled`, `offline_access_enabled`, `container_encrypted`, `corporate_data_separation`, `remote_wipe_requested_at`, `last_seen_at`, `notes`.
+  - Helpers: `status_badge`, `platform_badge`; unique `(tenant, number)`; indexes on `(tenant, status, platform)` and `(tenant, managed_mode)`.
+- **`MobileCaptureJobs.py`** — `MobileCaptureJob` (`NUMBER_PREFIX = "MCAP"`):
+  - Camera-scan / photo / file capture pipeline: `title`, `source` (camera_scan, photo_library, file_import), `pages_captured`, `auto_crop`, `perspective_correction`, `ocr_enabled`, `ocr_status` (pending, processing, completed, failed, skipped), `ocr_text`, `status` (queued, processing, review, completed, failed).
+  - Links: `device` (FK `MobileDevice`, SET_NULL), `document` (FK `Document`, SET_NULL), `captured_by` (FK User, PROTECT), `captured_at`, `notes`.
+  - Helpers: `status_badge`, `ocr_badge`; unique `(tenant, number)`.
+- **`MobileApprovalActions.py`** — `MobileApprovalAction` (`NUMBER_PREFIX = "MAPR"`):
+  - One-tap approval / signing trail: `approval_request` (FK `DocumentApprovalRequest`, CASCADE), `device` (FK `MobileDevice`, SET_NULL), `action` (approve, reject, sign, request_changes), `status` (pending, completed, declined, expired), `biometric_verified`, `signature_captured`, `decision_note`, `acted_by` (FK User, PROTECT), `acted_at`.
+  - Helpers: `status_badge`, `action_badge`; unique `(tenant, number)`.
+- **`MobileNotifications.py`** — `MobileNotification` (`NUMBER_PREFIX = "MNTF"`):
+  - Push/alert feed: `title`, `message`, `category` (document_assigned, approval_requested, deadline_reminder, security_alert, capture_complete), `priority` (low, normal, high, critical), `status` (queued, sent, delivered, read, dismissed, failed).
+  - Links: `device` (FK `MobileDevice`, SET_NULL), `recipient` (FK User, PROTECT), `document` (FK `Document`, SET_NULL), `due_at`, `sent_at`, `read_at`.
+  - Helpers: `status_badge`, `priority_badge`; unique `(tenant, number)`.
+
 
 
 
@@ -816,6 +835,13 @@ LIVE_LINKS["13.12"] = {
     "External Record Links": "documents:external_record_link_list",
     "API & GraphQL Explorer": "documents:document_api_explorer",
     "Integration Hub": "documents:integration_hub",
+}
+LIVE_LINKS["13.13"] = {
+    "Native Mobile Apps": "documents:mobile_device_list",
+    "Mobile Capture & Scanning": "documents:mobile_capture_job_list",
+    "Mobile Approval & Signing": "documents:mobile_approval_action_list",
+    "Push Notifications & Alerts": "documents:mobile_notification_list",
+    "Secure Mobile Container": "documents:mobile_device_list?managed_mode=corporate",
 }
 ```
 
