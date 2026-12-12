@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Mobile Devices &amp; Secure Container — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <span>Mobile Document Access</span>
+            <span>/</span>
+            <span>Devices &amp; Secure Container</span>
+        </div>
+        <h1 class="page-title">Mobile Devices &amp; Secure Container</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:mobile_capture_job_list' %}" class="btn btn-outline">
+            <i data-lucide="scan-line"></i>
+            <span>Capture Jobs</span>
+        </a>
+        <a href="{% url 'documents:mobile_notification_list' %}" class="btn btn-outline">
+            <i data-lucide="bell"></i>
+            <span>Push Alerts</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:mobile_device_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>Enroll Device</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="smartphone"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Registered Devices</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ active_count }}</div>
+            <div class="stat-label">Active</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="building-2"></i></div>
+        <div>
+            <div class="stat-value">{{ managed_count }}</div>
+            <div class="stat-label">Corporate Managed</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="eraser"></i></div>
+        <div>
+            <div class="stat-value">{{ wipe_pending_count }}</div>
+            <div class="stat-label">Wipe Requested</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Device, MDEV-, owner..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_platform">Platform</label>
+                <select id="id_platform" name="platform" class="form-select w-full">
+                    <option value="">All Platforms</option>
+                    {% for val, label in platform_choices %}
+                    <option value="{{ val }}" {% if platform == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_managed_mode">Managed Mode</label>
+                <select id="id_managed_mode" name="managed_mode" class="form-select w-full">
+                    <option value="">All Modes</option>
+                    {% for val, label in managed_mode_choices %}
+                    <option value="{{ val }}" {% if managed_mode == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:mobile_device_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if devices %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Device</th>
+                        <th>Platform</th>
+                        <th>Managed Mode</th>
+                        <th>Owner</th>
+                        <th>Status</th>
+                        <th>Last Seen</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in devices %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:mobile_device_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.device_name }}</a>
+                            <div class="text-xs text-muted">{{ item.os_version }} · app {{ item.app_version }}</div>
+                        </td>
+                        <td><span class="badge {{ item.platform_badge }}">{{ item.get_platform_display }}</span></td>
+                        <td>{{ item.get_managed_mode_display }}</td>
+                        <td>{% if item.owner %}{{ item.owner.get_full_name|default:item.owner.username }}{% else %}—{% endif %}</td>
+                        <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                        <td class="text-xs text-muted">{{ item.last_seen_at|date:"M d, Y H:i"|default:"Never" }}</td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:mobile_device_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <a href="{% url 'documents:mobile_device_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:mobile_device_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete device {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&platform={{ platform|urlencode }}&managed_mode={{ managed_mode|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&platform={{ platform|urlencode }}&managed_mode={{ managed_mode|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="smartphone"></i>
+            <h3>No mobile devices enrolled</h3>
+            <p>Enroll an iOS or Android device to enable offline access, secure container policies, and mobile approvals.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
