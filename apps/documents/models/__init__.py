@@ -71,6 +71,12 @@ from apps.documents.models.IntegrationEcosystem.DocumentSyncJobs import (
 from apps.documents.models.IntegrationEcosystem.DocumentApiApps import (
     DocumentApiApp,
 )
+from apps.documents.models.MobileDocumentAccess import (
+    MobileApprovalAction,
+    MobileCaptureJob,
+    MobileDevice,
+    MobileNotification,
+)
 
 __all__ = [
     "Document",
@@ -122,4 +128,8 @@ __all__ = [
     "ExternalRecordLink",
     "DocumentSyncJob",
     "DocumentApiApp",
+    "MobileDevice",
+    "MobileCaptureJob",
+    "MobileApprovalAction",
+    "MobileNotification",
 ]
