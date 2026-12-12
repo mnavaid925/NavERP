@@ -50,6 +50,10 @@ from apps.documents.models.IntegrationEcosystem.DocumentExternalConnectors impor
 from apps.documents.models.IntegrationEcosystem.ExternalRecordLinks import ExternalRecordLink
 from apps.documents.models.IntegrationEcosystem.DocumentSyncJobs import DocumentSyncJob
 from apps.documents.models.IntegrationEcosystem.DocumentApiApps import DocumentApiApp
+from apps.documents.models.MobileDocumentAccess.MobileDevices import MobileDevice
+from apps.documents.models.MobileDocumentAccess.MobileCaptureJobs import MobileCaptureJob
+from apps.documents.models.MobileDocumentAccess.MobileApprovalActions import MobileApprovalAction
+from apps.documents.models.MobileDocumentAccess.MobileNotifications import MobileNotification
 from apps.core.models import OrgUnit
 
 
@@ -1051,6 +1055,67 @@ def document_api_app(db, tenant_a, admin_user, webhook_trigger):
         status="sandbox_active",
         webhook_trigger=webhook_trigger,
         owner=admin_user,
+    )
+
+
+@pytest.fixture
+def mobile_device(db, tenant_a, admin_user):
+    """Fixture providing an active corporate MobileDevice in tenant_a."""
+    return MobileDevice.objects.create(
+        tenant=tenant_a,
+        device_name="Test iPhone",
+        platform="ios",
+        os_version="iOS 18.2",
+        managed_mode="corporate",
+        status="active",
+        owner=admin_user,
+    )
+
+
+@pytest.fixture
+def mobile_capture_job(db, tenant_a, admin_user, mobile_device, document):
+    """Fixture providing a completed MobileCaptureJob in tenant_a."""
+    return MobileCaptureJob.objects.create(
+        tenant=tenant_a,
+        title="Test scan",
+        source="camera_scan",
+        pages_captured=3,
+        ocr_status="completed",
+        ocr_text="Extracted text",
+        status="completed",
+        device=mobile_device,
+        document=document,
+        captured_by=admin_user,
+    )
+
+
+@pytest.fixture
+def mobile_approval_action(db, tenant_a, admin_user, mobile_device, approval_request):
+    """Fixture providing a completed MobileApprovalAction in tenant_a."""
+    return MobileApprovalAction.objects.create(
+        tenant=tenant_a,
+        approval_request=approval_request,
+        device=mobile_device,
+        action="approve",
+        status="completed",
+        biometric_verified=True,
+        acted_by=admin_user,
+    )
+
+
+@pytest.fixture
+def mobile_notification(db, tenant_a, admin_user, mobile_device, document):
+    """Fixture providing a sent MobileNotification in tenant_a."""
+    return MobileNotification.objects.create(
+        tenant=tenant_a,
+        title="Test notification",
+        message="A document was assigned.",
+        category="document_assigned",
+        priority="high",
+        status="sent",
+        device=mobile_device,
+        recipient=admin_user,
+        document=document,
     )
 
 
