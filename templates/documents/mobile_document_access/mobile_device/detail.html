@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ device.number }} — {{ device.device_name }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:mobile_device_list' %}">Mobile Devices</a>
+            <span>/</span>
+            <span>{{ device.number }}</span>
+        </div>
+        <h1 class="page-title">{{ device.device_name }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:mobile_device_list' %}" class="btn btn-outline">Back to List</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:mobile_device_edit' device.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <form method="post" action="{% url 'documents:mobile_device_delete' device.pk %}" class="inline" onsubmit="return confirm('Delete device {{ device.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Device Profile</h2>
+            <div class="flex gap-2">
+                <span class="badge {{ device.platform_badge }}">{{ device.get_platform_display }}</span>
+                <span class="badge {{ device.status_badge }}">{{ device.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Device Number</span><span class="font-mono">{{ device.number }}</span></div>
+            <div><span class="text-muted block">Owner</span><span>{% if device.owner %}{{ device.owner.get_full_name|default:device.owner.username }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Platform</span><span>{{ device.get_platform_display }} {{ device.os_version }}</span></div>
+            <div><span class="text-muted block">App Version</span><span>{{ device.app_version }}</span></div>
+            <div><span class="text-muted block">Managed Mode</span><span>{{ device.get_managed_mode_display }}</span></div>
+            <div><span class="text-muted block">Last Seen</span><span>{{ device.last_seen_at|date:"M d, Y H:i"|default:"Never" }}</span></div>
+            {% if device.notes %}
+            <div class="sm:col-span-2"><span class="text-muted block">Notes</span><span>{{ device.notes }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Secure Container</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div class="flex items-center justify-between"><span class="text-muted">Container Encryption</span><span class="badge {% if device.container_encrypted %}badge-green{% else %}badge-red{% endif %}">{{ device.container_encrypted|yesno:"Encrypted,Unencrypted" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Corporate/Personal Separation</span><span class="badge {% if device.corporate_data_separation %}badge-green{% else %}badge-red{% endif %}">{{ device.corporate_data_separation|yesno:"Enabled,Disabled" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Offline Access</span><span class="badge {% if device.offline_access_enabled %}badge-green{% else %}badge-slate{% endif %}">{{ device.offline_access_enabled|yesno:"Enabled,Disabled" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Biometric Authentication</span><span class="badge {% if device.biometric_enabled %}badge-green{% else %}badge-slate{% endif %}">{{ device.biometric_enabled|yesno:"Enabled,Disabled" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Push Notifications</span><span class="badge {% if device.push_enabled %}badge-green{% else %}badge-slate{% endif %}">{{ device.push_enabled|yesno:"Enabled,Disabled" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Remote Wipe Requested</span><span class="badge {% if device.remote_wipe_requested_at %}badge-red{% else %}badge-slate{% endif %}">{{ device.remote_wipe_requested_at|date:"M d, Y H:i"|default:"Never" }}</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Capture Jobs</h2>
+            <a href="{% url 'documents:mobile_capture_job_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for job in capture_jobs %}
+            <a href="{% url 'documents:mobile_capture_job_detail' job.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ job.title }}</span>
+                <span class="badge {{ job.status_badge }}">{{ job.get_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No capture jobs from this device.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Approvals</h2>
+            <a href="{% url 'documents:mobile_approval_action_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for action in approval_actions %}
+            <a href="{% url 'documents:mobile_approval_action_detail' action.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ action.approval_request.number|default:action.number }}</span>
+                <span class="badge {{ action.status_badge }}">{{ action.get_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No approval actions from this device.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Notifications</h2>
+            <a href="{% url 'documents:mobile_notification_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for notification in notifications %}
+            <a href="{% url 'documents:mobile_notification_detail' notification.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ notification.title }}</span>
+                <span class="badge {{ notification.status_badge }}">{{ notification.get_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No notifications sent to this device.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
