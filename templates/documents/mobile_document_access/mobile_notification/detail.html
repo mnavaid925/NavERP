@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ notification.number }} — {{ notification.title }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:mobile_notification_list' %}">Push Notifications</a>
+            <span>/</span>
+            <span>{{ notification.number }}</span>
+        </div>
+        <h1 class="page-title">{{ notification.title }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:mobile_notification_list' %}" class="btn btn-outline">Back to List</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:mobile_notification_edit' notification.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <form method="post" action="{% url 'documents:mobile_notification_delete' notification.pk %}" class="inline" onsubmit="return confirm('Delete notification {{ notification.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Notification</h2>
+            <div class="flex gap-2">
+                <span class="badge {{ notification.priority_badge }}">{{ notification.get_priority_display }}</span>
+                <span class="badge {{ notification.status_badge }}">{{ notification.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body space-y-4 text-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div><span class="text-muted block">Notification Number</span><span class="font-mono">{{ notification.number }}</span></div>
+                <div><span class="text-muted block">Category</span><span>{{ notification.get_category_display }}</span></div>
+                <div><span class="text-muted block">Recipient</span><span>{{ notification.recipient.get_full_name|default:notification.recipient.username }}</span></div>
+                <div><span class="text-muted block">Device</span><span>{% if notification.device %}<a href="{% url 'documents:mobile_device_detail' notification.device.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ notification.device.device_name }}</a>{% else %}—{% endif %}</span></div>
+                <div><span class="text-muted block">Due At</span><span>{{ notification.due_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+                <div><span class="text-muted block">Sent At</span><span>{{ notification.sent_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+                <div><span class="text-muted block">Read At</span><span>{{ notification.read_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+                <div><span class="text-muted block">Document</span><span>{% if notification.document %}<a href="{% url 'documents:document_detail' notification.document.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ notification.document.number }}</a>{% else %}—{% endif %}</span></div>
+            </div>
+            {% if notification.message %}
+            <div><span class="text-muted block">Message</span><p class="mt-1">{{ notification.message }}</p></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Delivery</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div class="flex items-center justify-between"><span class="text-muted">Push Status</span><span class="badge {{ notification.status_badge }}">{{ notification.get_status_display }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Priority</span><span class="badge {{ notification.priority_badge }}">{{ notification.get_priority_display }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Created</span><span class="text-xs text-muted">{{ notification.created_at|date:"M d, Y H:i" }}</span></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
