@@ -102,6 +102,12 @@ from apps.documents.forms.IntegrationEcosystem.DocumentSyncJobs import (
 from apps.documents.forms.IntegrationEcosystem.DocumentApiApps import (
     DocumentApiAppForm,
 )
+from apps.documents.forms.MobileDocumentAccess import (
+    MobileApprovalActionForm,
+    MobileCaptureJobForm,
+    MobileDeviceForm,
+    MobileNotificationForm,
+)
 
 __all__ = [
     "DocumentForm",
@@ -173,4 +179,8 @@ __all__ = [
     "ExternalRecordLinkForm",
     "DocumentSyncJobForm",
     "DocumentApiAppForm",
+    "MobileDeviceForm",
+    "MobileCaptureJobForm",
+    "MobileApprovalActionForm",
+    "MobileNotificationForm",
 ]
