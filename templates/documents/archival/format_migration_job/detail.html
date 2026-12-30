@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ job.number }} — Format Migration — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:format_migration_job_list' %}">Format Migrations</a>
+            <span>/</span>
+            <span>{{ job.number }}</span>
+        </div>
+        <h1 class="page-title">{{ job.number }} — {{ job.document.title }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:format_migration_job_list' %}" class="btn btn-outline">Back to List</a>
+        <a href="{% url 'documents:format_migration_job_edit' job.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <form method="post" action="{% url 'documents:format_migration_job_delete' job.pk %}" class="inline" onsubmit="return confirm('Delete migration job {{ job.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Dual-Copy &amp; Validation Note:</strong> Marking a job complete records the validation result and appends a PREMIS event to the linked archival package (when set). No external PDF/A converter binary runs inside NavERP.
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Dual-Copy Bitstream Lineage</h2>
+            <div class="flex gap-2">
+                <span class="badge {{ job.job_status_badge }}">{{ job.get_job_status_display }}</span>
+                <span class="badge {{ job.validation_status_badge }}">{{ job.get_validation_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Job Number</span><span class="font-mono">{{ job.number }}</span></div>
+            <div><span class="text-muted block">Document</span><a href="{% url 'documents:document_detail' job.document.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ job.document.number }} — {{ job.document.title }}</a></div>
+            <div><span class="text-muted block">Migration Type</span><span class="badge {{ job.migration_type_badge }}">{{ job.get_migration_type_display }}</span></div>
+            <div><span class="text-muted block">Archival Package</span><span>{% if job.archival_package %}<a href="{% url 'documents:archival_package_detail' job.archival_package.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ job.archival_package.number }}</a>{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Policy</span><span>{% if job.policy %}<a href="{% url 'documents:archive_policy_detail' job.policy.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ job.policy.code }}</a>{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Keep Original Bitstream</span><span class="badge {% if job.keep_original_bitstream %}badge-green{% else %}badge-amber{% endif %}">{{ job.keep_original_bitstream|yesno:"Retained,Not Required" }}</span></div>
+            <div><span class="text-muted block">Source Version</span><span>v{{ job.source_version.version_label }} ({{ job.source_version.number }})</span></div>
+            <div><span class="text-muted block">Target Derivative Version</span><span>{% if job.target_version %}v{{ job.target_version.version_label }} ({{ job.target_version.number }}){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Source Format / PUID</span><span>{{ job.source_format|default:"—" }} <span class="font-mono text-xs text-muted">{{ job.source_pronom_puid|default:"" }}</span></span></div>
+            <div><span class="text-muted block">Target Format / PUID</span><span>{{ job.get_target_format_display }} <span class="font-mono text-xs text-muted">{{ job.target_pronom_puid|default:"" }}</span></span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Source Checksum Snapshot</span><span class="font-mono text-xs break-all">{{ job.source_checksum_snapshot|default:"—" }}</span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Target Checksum Snapshot</span><span class="font-mono text-xs break-all">{{ job.target_checksum_snapshot|default:"—" }}</span></div>
+            <div><span class="text-muted block">Conversion Engine</span><span>{{ job.get_conversion_engine_display }} {{ job.engine_version }}</span></div>
+            <div><span class="text-muted block">Validation Profile</span><span>{{ job.validation_profile|default:"—" }}</span></div>
+            <div><span class="text-muted block">Requested By</span><span>{% if job.requested_by %}{{ job.requested_by.get_full_name|default:job.requested_by.username }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">PREMIS Event Recorded</span><span class="badge {% if job.premis_event_recorded %}badge-green{% else %}badge-slate{% endif %}">{{ job.premis_event_recorded|yesno:"Yes,Pending" }}</span></div>
+            <div><span class="text-muted block">Started At</span><span>{{ job.started_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            <div><span class="text-muted block">Completed At</span><span>{{ job.completed_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            {% if job.error_message %}
+            <div class="sm:col-span-2"><span class="text-muted block">Error Message</span><span class="text-red">{{ job.error_message }}</span></div>
+            {% endif %}
+            {% if job.notes %}
+            <div class="sm:col-span-2"><span class="text-muted block">Notes</span><span>{{ job.notes }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        {% if can_complete or can_cancel %}
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Job Actions</h2>
+            </div>
+            <div class="card-body space-y-4">
+                {% if can_complete %}
+                <form method="post" action="{% url 'documents:format_migration_job_complete' job.pk %}" class="space-y-2">
+                    {% csrf_token %}
+                    <label class="form-label" for="id_validation_status_complete">Validation Outcome</label>
+                    <select id="id_validation_status_complete" name="validation_status" class="form-select w-full">
+                        {% for val, label in validation_status_choices %}
+                        <option value="{{ val }}" {% if job.validation_status == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-primary w-full">
+                        <i data-lucide="check-circle"></i>
+                        <span>Record Completion</span>
+                    </button>
+                </form>
+                {% endif %}
+                {% if can_cancel %}
+                <form method="post" action="{% url 'documents:format_migration_job_cancel' job.pk %}" onsubmit="return confirm('Cancel migration job {{ job.number }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-outline w-full">
+                        <i data-lucide="ban"></i>
+                        <span>Cancel Job</span>
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Validation Report JSON</h2>
+            </div>
+            <div class="card-body text-xs">
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ job.validation_report_json }}</pre>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
