@@ -1,0 +1,75 @@
+{% extends "base_auth.html" %}
+{% load static %}
+
+{% block title %}{% if unlocked %}{{ package.number }} — Temporary Archive Access{% else %}Protected Archive Access{% endif %} — NavERP{% endblock %}
+
+{% block content %}
+<style>.auth-card { max-width: 760px; }</style>
+<div class="max-w-3xl mx-auto py-6">
+    {% if expired_or_revoked %}
+    <div class="card shadow-sm">
+        <div class="card-body p-8 text-center space-y-3">
+            <div class="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
+                <i data-lucide="shield-off" class="w-6 h-6"></i>
+            </div>
+            <h1 class="text-lg font-bold text-slate-900">Access Grant Unavailable</h1>
+            <p class="text-sm text-slate-600">{{ error_message }}</p>
+        </div>
+    </div>
+    {% elif not unlocked %}
+    <div class="max-w-md mx-auto card shadow-sm mt-8">
+        <div class="card-header bg-slate-50 border-b border-slate-200 text-center py-6">
+            <div class="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="lock" class="w-6 h-6"></i>
+            </div>
+            <h1 class="text-lg font-bold text-slate-900">Temporary Archive Access</h1>
+            <p class="text-sm text-slate-500 mt-1">Enter the one-time passcode provided with this access link.</p>
+        </div>
+        <form method="post" class="card-body p-6 space-y-4">
+            {% csrf_token %}
+            {% if error_message %}
+            <div class="p-3 bg-red-50 text-red-700 text-sm rounded border border-red-200">
+                {{ error_message }}
+            </div>
+            {% endif %}
+            <div class="form-group">
+                <label class="form-label" for="id_passcode">Access Passcode</label>
+                <input type="password" id="id_passcode" name="passcode" class="form-input w-full" placeholder="Passcode" required autofocus>
+            </div>
+            <button type="submit" class="btn btn-primary w-full">
+                <i data-lucide="unlock"></i>
+                <span>Unlock Archive Record</span>
+            </button>
+        </form>
+        <div class="card-footer bg-slate-50 text-center text-xs text-slate-500 py-3">
+            NavERP Scoped Archive Grant
+        </div>
+    </div>
+    {% else %}
+    <div class="card shadow-sm">
+        <div class="card-header">
+            <div>
+                <h1 class="card-title">{{ package.number }} — {{ package.title }}</h1>
+                <div class="text-xs text-muted mt-1">Grant {{ req.number }} · Access {{ req.download_count }} of {{ req.max_downloads }}</div>
+            </div>
+            <div class="flex gap-2">
+                <span class="badge {{ package.oais_status_badge }}">{{ package.get_oais_status_display }}</span>
+                <span class="badge {{ package.fixity_status_badge }}">Fixity: {{ package.get_fixity_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Document Reference</span><span class="font-mono">{{ req.document.number }}</span></div>
+            <div><span class="text-muted block">Package Format</span><span>{{ package.get_package_format_display }}</span></div>
+            <div><span class="text-muted block">Preservation Format</span><span>{{ package.get_preservation_format_display }}</span></div>
+            <div><span class="text-muted block">PRONOM PUID</span><span class="font-mono">{{ package.pronom_puid|default:"—" }}</span></div>
+            <div><span class="text-muted block">Recorded Size</span><span>{{ package.display_size }}</span></div>
+            <div><span class="text-muted block">Grant Expires</span><span>{{ req.grant_expires_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Expected Checksum ({{ package.get_checksum_algorithm_display }})</span><span class="font-mono text-xs break-all">{{ package.expected_checksum|default:"—" }}</span></div>
+            {% if package.anchor_merkle_root %}
+            <div class="sm:col-span-2"><span class="text-muted block">Merkle Anchor Root</span><span class="font-mono text-xs break-all">{{ package.anchor_merkle_root }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
