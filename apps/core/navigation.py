@@ -3653,6 +3653,19 @@ LIVE_LINKS = {
         "Push Notifications & Alerts": "documents:mobile_notification_list",
         "Secure Mobile Container": "documents:mobile_device_list?managed_mode=corporate",
     },
+    # 13.14 Document Archival & Long-Term Preservation. Five NavERP.md bullets mapped to five
+    # distinct pages (plus two extra operational leaves). External cloud WORM APIs, binary PDF/A
+    # converters, TSA/blockchain submission, and scheduled sweeps are recorded metadata only.
+    "13.14": {
+        "Archive Policies & Automation": "documents:archive_policy_list",
+        "Format Migration & Normalization": "documents:format_migration_job_list",
+        "Digital Preservation Standards": "documents:archival_package_list",
+        "WORM Storage & Tamper-Proofing": "documents:archival_worm_vault",
+        "Retrieval & Rehydration": "documents:archive_retrieval_request_list",
+        # Extra live leaves:
+        "Archived Document Search": "documents:archival_search",
+        "Preservation Health Dashboard": "documents:archival_dashboard",
+    },
 
 
 
