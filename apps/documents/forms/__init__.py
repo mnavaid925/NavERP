@@ -108,6 +108,13 @@ from apps.documents.forms.MobileDocumentAccess import (
     MobileDeviceForm,
     MobileNotificationForm,
 )
+from apps.documents.forms.ArchivalPreservation import (
+    ArchivalPackageForm,
+    ArchiveGrantIssueForm,
+    ArchivePolicyForm,
+    ArchiveRetrievalRequestForm,
+    FormatMigrationJobForm,
+)
 
 __all__ = [
     "DocumentForm",
@@ -183,4 +190,9 @@ __all__ = [
     "MobileCaptureJobForm",
     "MobileApprovalActionForm",
     "MobileNotificationForm",
+    "ArchivePolicyForm",
+    "ArchivalPackageForm",
+    "FormatMigrationJobForm",
+    "ArchiveRetrievalRequestForm",
+    "ArchiveGrantIssueForm",
 ]
