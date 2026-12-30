@@ -75,6 +75,12 @@ from apps.documents.models.MobileDocumentAccess.MobileNotifications import Mobil
 from apps.documents.models.WorkflowAutomation.DocumentWebhookTriggers import (
     DocumentWebhookTrigger,
 )
+from apps.documents.models.ArchivalPreservation import (
+    ArchivalPackage,
+    ArchivePolicy,
+    ArchiveRetrievalRequest,
+    FormatMigrationJob,
+)
 
 
 @admin.register(Document)
@@ -655,6 +661,80 @@ class MobileNotificationAdmin(admin.ModelAdmin):
     list_select_related = ("tenant", "device", "recipient", "document")
     search_fields = ("number", "title", "message")
     readonly_fields = ("number", "created_at", "updated_at")
+
+
+@admin.register(ArchivePolicy)
+class ArchivePolicyAdmin(admin.ModelAdmin):
+    list_display = ("number", "code", "name", "trigger_type", "default_worm_mode", "is_active", "priority", "tenant")
+    list_filter = ("trigger_type", "default_worm_mode", "is_active", "tenant")
+    list_select_related = ("tenant", "target_volume", "owner")
+    search_fields = ("number", "code", "name")
+    readonly_fields = ("number", "created_at", "updated_at")
+
+
+@admin.register(ArchivalPackage)
+class ArchivalPackageAdmin(admin.ModelAdmin):
+    list_display = ("number", "title", "document", "package_type", "oais_status", "fixity_status", "worm_mode", "vault_lock_state", "tenant")
+    list_filter = ("package_type", "oais_status", "fixity_status", "worm_mode", "vault_lock_state", "format_risk_level", "tenant")
+    list_select_related = ("tenant", "document", "storage_volume", "archived_by")
+    search_fields = ("number", "title", "pronom_puid", "document__number")
+    readonly_fields = (
+        "number",
+        "last_computed_checksum",
+        "fixity_status",
+        "last_fixity_check_at",
+        "fixity_check_count",
+        "vault_locked_at",
+        "vault_locked_by",
+        "is_worm_locked",
+        "anchor_merkle_root",
+        "anchored_at",
+        "audit_chain_hash_ref",
+        "archived_at",
+        "created_at",
+        "updated_at",
+    )
+
+
+@admin.register(FormatMigrationJob)
+class FormatMigrationJobAdmin(admin.ModelAdmin):
+    list_display = ("number", "document", "migration_type", "target_format", "job_status", "validation_status", "tenant")
+    list_filter = ("migration_type", "target_format", "job_status", "validation_status", "tenant")
+    list_select_related = ("tenant", "document", "source_version", "target_version", "requested_by")
+    search_fields = ("number", "document__number", "source_pronom_puid", "target_pronom_puid")
+    readonly_fields = (
+        "number",
+        "source_checksum_snapshot",
+        "target_checksum_snapshot",
+        "started_at",
+        "completed_at",
+        "created_at",
+        "updated_at",
+    )
+
+
+@admin.register(ArchiveRetrievalRequest)
+class ArchiveRetrievalRequestAdmin(admin.ModelAdmin):
+    list_display = ("number", "title", "archival_package", "request_type", "retrieval_tier", "status", "is_grant_active", "tenant")
+    list_filter = ("request_type", "retrieval_tier", "status", "is_grant_active", "tenant")
+    list_select_related = ("tenant", "archival_package", "document", "requested_by")
+    search_fields = ("number", "title", "recipient_name", "recipient_email")
+    exclude = ("passcode_hash",)
+    readonly_fields = (
+        "number",
+        "access_token",
+        "requested_at",
+        "approved_at",
+        "rehydrated_at",
+        "ready_at",
+        "re_archive_due_at",
+        "cooldown_until",
+        "download_count",
+        "last_accessed_at",
+        "revoked_at",
+        "created_at",
+        "updated_at",
+    )
 
 
 
