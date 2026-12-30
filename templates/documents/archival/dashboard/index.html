@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Preservation Health Dashboard — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <span>Archival &amp; Long-Term Preservation</span>
+            <span>/</span>
+            <span>Dashboard</span>
+        </div>
+        <h1 class="page-title">Preservation Health Dashboard</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archive_policy_list' %}" class="btn btn-outline">Policies</a>
+        <a href="{% url 'documents:archival_package_list' %}" class="btn btn-outline">Packages</a>
+        <a href="{% url 'documents:format_migration_job_list' %}" class="btn btn-outline">Migrations</a>
+        <a href="{% url 'documents:archival_worm_vault' %}" class="btn btn-outline">WORM Vault</a>
+        <a href="{% url 'documents:archive_retrieval_request_list' %}" class="btn btn-outline">Retrievals</a>
+        <a href="{% url 'documents:archival_search' %}" class="btn btn-primary">Archive Search</a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="archive"></i></div>
+        <div>
+            <div class="stat-value">{{ total_packages }}</div>
+            <div class="stat-label">Total Packages ({{ preserved_count }} AIP)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="hard-drive"></i></div>
+        <div>
+            <div class="stat-value">{{ total_size_display }}</div>
+            <div class="stat-label">Recorded Size ({{ sized_package_count }} sized, {{ unsized_package_count }} unknown)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="shield-check"></i></div>
+        <div>
+            <div class="stat-value">{{ worm_locked_count }}</div>
+            <div class="stat-label">WORM Locked ({{ compliance_locked_count }} compliance)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alert-octagon"></i></div>
+        <div>
+            <div class="stat-value">{{ fixity_mismatch_count }}</div>
+            <div class="stat-label">Fixity Mismatches ({{ fixity_valid_count }} valid / {{ fixity_unverified_count }} unverified)</div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="link-2"></i></div>
+        <div>
+            <div class="stat-value">{{ anchored_count }}</div>
+            <div class="stat-label">Anchored Packages</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="file-warning"></i></div>
+        <div>
+            <div class="stat-value">{{ high_risk_count|add:obsolete_count }}</div>
+            <div class="stat-label">High / Obsolete Formats ({{ obsolete_count }} obsolete)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="repeat"></i></div>
+        <div>
+            <div class="stat-value">{{ open_migrations_count }}</div>
+            <div class="stat-label">Open Migrations ({{ failed_migrations_count }} failed)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="key-round"></i></div>
+        <div>
+            <div class="stat-value">{{ open_retrievals_count }}</div>
+            <div class="stat-label">Open Retrievals ({{ active_grants_count }} active grants)</div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Format Obsolescence Risk Breakdown</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            {% for row in risk_breakdown %}
+            <div class="flex items-center justify-between">
+                <span class="badge {{ row.badge }}">{{ row.label }}</span>
+                <span class="font-semibold">{{ row.count }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">OAIS Lifecycle Distribution</h2>
+        </div>
+        <div class="card-body space-y-2 text-sm">
+            {% for row in oais_breakdown %}
+            <div class="flex items-center justify-between">
+                <span class="badge {{ row.badge }}">{{ row.label }}</span>
+                <span class="font-semibold">{{ row.count }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Archival Packages</h2>
+            <a href="{% url 'documents:archival_package_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for pkg in recent_packages %}
+            <a href="{% url 'documents:archival_package_detail' pkg.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ pkg.number }} — {{ pkg.title }}</span>
+                <span class="badge {{ pkg.oais_status_badge }}">{{ pkg.get_oais_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No archival packages created yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Retrieval Requests</h2>
+            <a href="{% url 'documents:archive_retrieval_request_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for rr in recent_retrievals %}
+            <a href="{% url 'documents:archive_retrieval_request_detail' rr.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ rr.number }} — {{ rr.title }}</span>
+                <span class="badge {{ rr.status_badge }}">{{ rr.get_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No retrieval requests submitted yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
