@@ -77,6 +77,12 @@ from apps.documents.models.MobileDocumentAccess import (
     MobileDevice,
     MobileNotification,
 )
+from apps.documents.models.ArchivalPreservation import (
+    ArchivalPackage,
+    ArchivePolicy,
+    ArchiveRetrievalRequest,
+    FormatMigrationJob,
+)
 
 __all__ = [
     "Document",
@@ -132,4 +138,8 @@ __all__ = [
     "MobileCaptureJob",
     "MobileApprovalAction",
     "MobileNotification",
+    "ArchivePolicy",
+    "ArchivalPackage",
+    "FormatMigrationJob",
+    "ArchiveRetrievalRequest",
 ]
