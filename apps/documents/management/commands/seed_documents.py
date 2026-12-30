@@ -62,6 +62,10 @@ from apps.documents.models import (
     MobileCaptureJob,
     MobileDevice,
     MobileNotification,
+    ArchivePolicy,
+    ArchivalPackage,
+    FormatMigrationJob,
+    ArchiveRetrievalRequest,
     RecordDeclaration,
     RetentionSchedule,
     StorageVolume,
@@ -85,6 +89,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options.get("flush"):
             self.stdout.write("Flushing documents module data...")
+            ArchiveRetrievalRequest.objects.all().delete()
+            FormatMigrationJob.objects.all().delete()
+            ArchivalPackage.objects.all().delete()
+            ArchivePolicy.objects.all().delete()
             MobileNotification.objects.all().delete()
             MobileApprovalAction.objects.all().delete()
             MobileCaptureJob.objects.all().delete()
@@ -2960,6 +2968,453 @@ class Command(BaseCommand):
                         recipient=user,
                         sent_at=now - timezone.timedelta(days=1),
                     )
+
+                # ---------------------------------------------------------
+                # 13.14 Document Archival & Long-Term Preservation Demo Data
+                # ---------------------------------------------------------
+                if not ArchivePolicy.objects.filter(tenant=tenant).exists():
+                    from decimal import Decimal
+                    import secrets as _secrets
+
+                    self.stdout.write(f"Seeding 13.14 Archival & Preservation records for tenant '{tenant.slug}'...")
+                    now = timezone.now()
+                    arch_docs = list(Document.objects.filter(tenant=tenant).order_by("pk")[:4])
+                    arch_vols = list(StorageVolume.objects.filter(tenant=tenant).order_by("pk"))
+                    cold_vol = next((v for v in arch_vols if v.tier in ("cold", "glacier_archive")), arch_vols[0] if arch_vols else None)
+                    hot_vol = next((v for v in arch_vols if v.tier in ("hot", "warm")), arch_vols[0] if arch_vols else None)
+                    arch_folder = DocumentFolder.objects.filter(tenant=tenant).order_by("pk").first()
+                    arch_retention = RetentionSchedule.objects.filter(tenant=tenant).order_by("pk").first()
+                    arch_decl = RecordDeclaration.objects.filter(tenant=tenant).order_by("pk").first()
+                    arch_proc = DocumentProcessDefinition.objects.filter(tenant=tenant).order_by("pk").first()
+
+                    pol_fin = ArchivePolicy(
+                        tenant=tenant,
+                        name="Financial Records 7-Year Cold Archive",
+                        code="ARCH-FIN-7Y",
+                        description="Archives financial and contract records modified over 365 days ago into PDF/A-2b BagIt compliance vaults.",
+                        trigger_type="age_modified",
+                        age_threshold_days=365,
+                        target_folder=arch_folder,
+                        target_document_type="all",
+                        min_classification="internal",
+                        retention_schedule=arch_retention,
+                        target_volume=cold_vol,
+                        workflow_definition=arch_proc,
+                        department=org_unit,
+                        default_target_format="pdf_a_2b",
+                        default_package_format="bagit",
+                        default_worm_mode="compliance",
+                        default_worm_retention_years=7,
+                        auto_normalize_on_archive=True,
+                        auto_anchor_on_archive=True,
+                        requires_approval=True,
+                        default_rehydration_tier="standard",
+                        cooldown_days=120,
+                        fixity_check_interval_days=90,
+                        is_active=True,
+                        priority=10,
+                        owner=user,
+                    )
+                    pol_fin.full_clean()
+                    pol_fin.save()
+
+                    pol_sop = ArchivePolicy(
+                        tenant=tenant,
+                        name="Published SOP Long-Term Preservation",
+                        code="ARCH-SOP-5Y",
+                        description="Preserves published SOPs older than 180 days with governance-mode WORM.",
+                        trigger_type="age_published",
+                        age_threshold_days=180,
+                        target_document_type="sop",
+                        min_classification="public",
+                        target_volume=cold_vol,
+                        default_target_format="pdf_a_2b",
+                        default_package_format="mets_premis",
+                        default_worm_mode="governance",
+                        default_worm_retention_years=5,
+                        auto_normalize_on_archive=True,
+                        default_rehydration_tier="expedited",
+                        cooldown_days=60,
+                        fixity_check_interval_days=60,
+                        is_active=True,
+                        priority=20,
+                        owner=user,
+                    )
+                    pol_sop.full_clean()
+                    pol_sop.save()
+
+                    pol_cutoff = ArchivePolicy(
+                        tenant=tenant,
+                        name="Retention Cutoff Event Trigger",
+                        code="ARCH-CUTOFF",
+                        description="Event-driven policy targeting records past retention cutoff.",
+                        trigger_type="event_cutoff",
+                        target_document_type="all",
+                        min_classification="internal",
+                        retention_schedule=arch_retention,
+                        target_volume=cold_vol,
+                        default_target_format="pdf_a_3b",
+                        default_package_format="bagit",
+                        default_worm_mode="compliance",
+                        default_worm_retention_years=10,
+                        is_active=True,
+                        priority=30,
+                        owner=user,
+                    )
+                    pol_cutoff.full_clean()
+                    pol_cutoff.save()
+
+                    pol_manual = ArchivePolicy(
+                        tenant=tenant,
+                        name="Ad-Hoc Contract Hold Archive (Inactive)",
+                        code="ARCH-MANUAL",
+                        description="Manual archival profile held inactive for exceptional legal deposits.",
+                        trigger_type="manual",
+                        target_document_type="contract",
+                        min_classification="confidential",
+                        default_target_format="original",
+                        default_package_format="zip_manifest",
+                        default_worm_mode="none",
+                        default_worm_retention_years=0,
+                        is_active=False,
+                        priority=90,
+                        owner=user,
+                    )
+                    pol_manual.full_clean()
+                    pol_manual.save()
+
+                    if arch_docs:
+                        d0 = arch_docs[0]
+                        d1 = arch_docs[1] if len(arch_docs) > 1 else d0
+                        d2 = arch_docs[2] if len(arch_docs) > 2 else d0
+                        d0_vers = list(DocumentVersion.objects.filter(tenant=tenant, document=d0).order_by("pk"))
+                        d1_vers = list(DocumentVersion.objects.filter(tenant=tenant, document=d1).order_by("pk"))
+                        d2_vers = list(DocumentVersion.objects.filter(tenant=tenant, document=d2).order_by("pk"))
+
+                        pkg_aip = ArchivalPackage(
+                            tenant=tenant,
+                            title="Annual SOP Master AIP (Compliance Locked)",
+                            document=d0,
+                            version=d0_vers[-1] if d0_vers else None,
+                            policy=pol_fin,
+                            storage_volume=cold_vol,
+                            original_folder=arch_folder,
+                            record_declaration=arch_decl,
+                            package_type="aip",
+                            package_format="bagit",
+                            oais_status="preserved_aip",
+                            storage_location="glacier/2026/sop-master-aip",
+                            archive_size_bytes=4194304,
+                            detected_mime_type="application/pdf",
+                            pronom_puid="fmt/477",
+                            preservation_format="pdf_a_2b",
+                            format_risk_level="low",
+                            checksum_algorithm="sha256",
+                            expected_checksum="a" * 64,
+                            worm_mode="compliance",
+                            worm_retain_until=now.date() + timezone.timedelta(days=2555),
+                            vault_lock_state="unlocked",
+                            anchor_method="internal_chain_hash",
+                            anchor_status="anchored",
+                            anchored_at=now - timezone.timedelta(days=5),
+                            archived_by=user,
+                            archived_at=now - timezone.timedelta(days=10),
+                            premis_agents_json=[{"role": "ingester", "name": user.username}],
+                            premis_rights_json={"basis": "statute", "retention_years": 7},
+                            bag_manifest_json={"bag_version": "1.0", "payload_files": 1},
+                        )
+                        pkg_aip.append_premis_event("ingestion", "success", "Ingested BagIt AIP package.", actor_name=user.username)
+                        pkg_aip.full_clean()
+                        pkg_aip.save()
+                        pkg_aip.anchor_merkle_root = pkg_aip.compute_merkle_root()
+                        pkg_aip.anchor_proof_json = {"method": "internal_chain_hash", "merkle_root": pkg_aip.anchor_merkle_root, "external_submitted": False}
+                        pkg_aip.save()
+                        pkg_aip.advance_vault_lock(user)
+                        pkg_aip.advance_vault_lock(user)
+
+                        pkg_gov = ArchivalPackage(
+                            tenant=tenant,
+                            title="Executed NDA Governance AIP",
+                            document=d1,
+                            version=d1_vers[-1] if d1_vers else None,
+                            policy=pol_sop,
+                            storage_volume=cold_vol,
+                            package_type="aip",
+                            package_format="mets_premis",
+                            oais_status="preserved_aip",
+                            storage_location="cold/2026/nda-gov-aip",
+                            archive_size_bytes=1572864,
+                            detected_mime_type="application/pdf",
+                            pronom_puid="fmt/354",
+                            preservation_format="pdf_a_1b",
+                            format_risk_level="moderate",
+                            checksum_algorithm="sha256",
+                            expected_checksum="b" * 64,
+                            worm_mode="governance",
+                            worm_retain_until=now.date() + timezone.timedelta(days=1825),
+                            vault_lock_state="lock_in_progress",
+                            anchor_method="rfc_3161_tsa",
+                            anchor_status="pending_confirmation",
+                            archived_by=user,
+                            archived_at=now - timezone.timedelta(days=4),
+                        )
+                        pkg_gov.append_premis_event("ingestion", "success", "Created governance AIP.", actor_name=user.username)
+                        pkg_gov.full_clean()
+                        pkg_gov.save()
+
+                        pkg_sip = ArchivalPackage(
+                            tenant=tenant,
+                            title="Incoming Technical Spec SIP (Pending Size)",
+                            document=d2,
+                            version=d2_vers[-1] if d2_vers else None,
+                            policy=pol_cutoff,
+                            storage_volume=cold_vol,
+                            package_type="sip",
+                            package_format="zip_manifest",
+                            oais_status="ingesting_sip",
+                            archive_size_bytes=None,
+                            detected_mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            pronom_puid="fmt/412",
+                            preservation_format="original",
+                            format_risk_level="high",
+                            checksum_algorithm="sha256",
+                            fixity_status="unverified",
+                            worm_mode="none",
+                            archived_by=user,
+                        )
+                        pkg_sip.full_clean()
+                        pkg_sip.save()
+
+                        pkg_quar = ArchivalPackage(
+                            tenant=tenant,
+                            title="Legacy Binary Export (Fixity Mismatch)",
+                            document=d0,
+                            version=d0_vers[0] if d0_vers else None,
+                            policy=pol_sop,
+                            storage_volume=cold_vol,
+                            package_type="aip",
+                            package_format="native_flat",
+                            oais_status="quarantined",
+                            archive_size_bytes=786432,
+                            pronom_puid="fmt/40",
+                            preservation_format="other",
+                            format_risk_level="obsolete",
+                            checksum_algorithm="md5_legacy",
+                            expected_checksum="c" * 32,
+                            last_computed_checksum="d" * 32,
+                            fixity_status="mismatch",
+                            last_fixity_check_at=now - timezone.timedelta(hours=6),
+                            fixity_check_count=2,
+                            worm_mode="governance",
+                            archived_by=user,
+                            archived_at=now - timezone.timedelta(days=20),
+                            notes="Flagged for obsolescence migration to PDF/A-2b.",
+                        )
+                        pkg_quar.full_clean()
+                        pkg_quar.save()
+
+                        pkg_dip = ArchivalPackage(
+                            tenant=tenant,
+                            title="External Counsel Dissemination DIP",
+                            document=d1,
+                            version=d1_vers[0] if d1_vers else None,
+                            storage_volume=hot_vol,
+                            package_type="dip",
+                            package_format="bagit",
+                            oais_status="disseminated_dip",
+                            archive_size_bytes=262144,
+                            pronom_puid="fmt/477",
+                            preservation_format="pdf_a_2b",
+                            format_risk_level="low",
+                            checksum_algorithm="sha256",
+                            fixity_status="unverified",
+                            worm_mode="none",
+                            archived_by=user,
+                        )
+                        pkg_dip.full_clean()
+                        pkg_dip.save()
+
+                        if d0_vers:
+                            mig1 = FormatMigrationJob(
+                                tenant=tenant,
+                                document=d0,
+                                source_version=d0_vers[0],
+                                target_version=d0_vers[-1] if len(d0_vers) > 1 else None,
+                                archival_package=pkg_aip,
+                                policy=pol_fin,
+                                migration_type="pdf_a_conversion",
+                                job_status="completed",
+                                source_format="PDF 1.4",
+                                source_pronom_puid="fmt/18",
+                                target_format="pdf_a_2b",
+                                target_pronom_puid="fmt/477",
+                                keep_original_bitstream=True,
+                                conversion_engine="libreoffice_headless",
+                                engine_version="7.6",
+                                validation_status="passed",
+                                validation_profile="PDF/A-2b (ISO 19005-2)",
+                                validation_report_json={"compliant": True, "errors": 0},
+                                premis_event_recorded=True,
+                                requested_by=user,
+                                started_at=now - timezone.timedelta(days=9),
+                                completed_at=now - timezone.timedelta(days=9) + timezone.timedelta(minutes=3),
+                            )
+                            mig1.full_clean()
+                            mig1.save()
+
+                            mig2 = FormatMigrationJob(
+                                tenant=tenant,
+                                document=d0,
+                                source_version=d0_vers[0],
+                                archival_package=pkg_quar,
+                                policy=pol_sop,
+                                migration_type="obsolescence_migration",
+                                job_status="queued",
+                                source_format="Legacy DOC",
+                                source_pronom_puid="fmt/40",
+                                target_format="pdf_a_2b",
+                                target_pronom_puid="fmt/477",
+                                keep_original_bitstream=True,
+                                conversion_engine="manual_upload",
+                                validation_status="not_validated",
+                                requested_by=user,
+                            )
+                            mig2.full_clean()
+                            mig2.save()
+
+                        if d1_vers:
+                            mig3 = FormatMigrationJob(
+                                tenant=tenant,
+                                document=d1,
+                                source_version=d1_vers[0],
+                                archival_package=pkg_gov,
+                                policy=pol_sop,
+                                migration_type="pdf_a_validation",
+                                job_status="completed_with_warnings",
+                                source_format="PDF/A-1b",
+                                source_pronom_puid="fmt/354",
+                                target_format="pdf_a_2b",
+                                target_pronom_puid="fmt/477",
+                                keep_original_bitstream=True,
+                                conversion_engine="verapdf_validator",
+                                engine_version="1.26",
+                                validation_status="passed_with_warnings",
+                                validation_profile="PDF/A-2b (ISO 19005-2)",
+                                validation_report_json={"compliant": True, "warnings": 2},
+                                requested_by=user,
+                                started_at=now - timezone.timedelta(days=3),
+                                completed_at=now - timezone.timedelta(days=3) + timezone.timedelta(minutes=1),
+                            )
+                            mig3.full_clean()
+                            mig3.save()
+
+                        if d2_vers:
+                            mig4 = FormatMigrationJob(
+                                tenant=tenant,
+                                document=d2,
+                                source_version=d2_vers[0],
+                                archival_package=pkg_sip,
+                                policy=pol_cutoff,
+                                migration_type="normalization_ingest",
+                                job_status="failed",
+                                source_format="DOCX",
+                                source_pronom_puid="fmt/412",
+                                target_format="tiff_uncompressed",
+                                keep_original_bitstream=True,
+                                conversion_engine="ghostscript",
+                                validation_status="failed",
+                                validation_profile="TIFF Archival Baseline",
+                                error_message="Font substitution error reported during manual validation intake.",
+                                requested_by=user,
+                                started_at=now - timezone.timedelta(days=1),
+                                completed_at=now - timezone.timedelta(days=1),
+                            )
+                            mig4.full_clean()
+                            mig4.save()
+
+                        ret1 = ArchiveRetrievalRequest(
+                            tenant=tenant,
+                            title="Quarterly Internal Audit Rehydration",
+                            archival_package=pkg_aip,
+                            document=d0,
+                            request_type="temporary_rehydration",
+                            retrieval_tier="standard",
+                            estimated_sla_hours=Decimal("12.00"),
+                            status="requested",
+                            target_volume=hot_vol,
+                            business_justification="Quarterly statutory audit review requiring verified AIP inspection.",
+                            access_duration_hours=72,
+                            requested_by=user,
+                            recipient_party=party,
+                        )
+                        ret1.full_clean()
+                        ret1.save()
+
+                        ret2 = ArchiveRetrievalRequest(
+                            tenant=tenant,
+                            title="Regulatory Inspection expedited pull",
+                            archival_package=pkg_gov,
+                            document=d1,
+                            request_type="dip_export",
+                            retrieval_tier="expedited",
+                            estimated_sla_hours=None,
+                            status="approved",
+                            target_volume=hot_vol,
+                            business_justification="External regulator requested NDA governance archive evidence.",
+                            access_duration_hours=48,
+                            requested_by=user,
+                            approved_by=user,
+                            approved_at=now - timezone.timedelta(hours=5),
+                            legal_hold_checked=True,
+                        )
+                        ret2.full_clean()
+                        ret2.save()
+
+                        ret3 = ArchiveRetrievalRequest(
+                            tenant=tenant,
+                            title="External Counsel Read-Only Grant",
+                            archival_package=pkg_dip,
+                            document=d1,
+                            request_type="external_access_grant",
+                            retrieval_tier="high_priority",
+                            estimated_sla_hours=Decimal("1.50"),
+                            status="ready",
+                            business_justification="Temporary read-only review grant for outside legal counsel.",
+                            access_duration_hours=72,
+                            requested_by=user,
+                            approved_by=user,
+                            approved_at=now - timezone.timedelta(hours=10),
+                            legal_hold_checked=True,
+                            recipient_party=party,
+                            recipient_name="External Legal Counsel",
+                            recipient_email="counsel@example.com",
+                            max_downloads=5,
+                            allow_download=False,
+                        )
+                        ret3.full_clean()
+                        ret3.mark_ready(now=now - timezone.timedelta(hours=8))
+                        ret3.issue_grant(_secrets.token_urlsafe(12), duration_hours=72, max_downloads=5, allow_download=False)
+
+                        ret4 = ArchiveRetrievalRequest(
+                            tenant=tenant,
+                            title="Revoked Vendor Request",
+                            archival_package=pkg_quar,
+                            document=d0,
+                            request_type="search_preview",
+                            retrieval_tier="bulk",
+                            estimated_sla_hours=Decimal("48.00"),
+                            status="revoked",
+                            business_justification="Vendor audit closed early; grant revoked.",
+                            access_duration_hours=24,
+                            requested_by=user,
+                            approved_by=user,
+                            approved_at=now - timezone.timedelta(days=4),
+                            revoked_by=user,
+                            revoked_at=now - timezone.timedelta(days=3),
+                            is_grant_active=False,
+                        )
+                        ret4.full_clean()
+                        ret4.save()
 
                 self.stdout.write(self.style.SUCCESS(f"Successfully processed Document Management seeding for '{tenant.slug}'."))
 
