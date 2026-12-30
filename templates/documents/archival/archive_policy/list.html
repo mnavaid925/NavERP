@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Archive Policies &amp; Automation — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archival_dashboard' %}">Archival &amp; Preservation</a>
+            <span>/</span>
+            <span>Policies</span>
+        </div>
+        <h1 class="page-title">Archive Policies &amp; Automation</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archival_dashboard' %}" class="btn btn-outline">
+            <i data-lucide="activity"></i>
+            <span>Dashboard</span>
+        </a>
+        <a href="{% url 'documents:archival_package_list' %}" class="btn btn-outline">
+            <i data-lucide="archive"></i>
+            <span>Packages</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:archive_policy_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Policy</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Note:</strong> Policies record archival trigger rules, normalization/WORM defaults, and dry-run eligibility criteria. No automated background sweep daemon runs inside NavERP; use each policy's Preview action to inspect eligible documents.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="sliders-horizontal"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Archive Policies</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ active_count }}</div>
+            <div class="stat-label">Active</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="clock"></i></div>
+        <div>
+            <div class="stat-value">{{ age_trigger_count }}</div>
+            <div class="stat-label">Age-Based Triggers</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="lock"></i></div>
+        <div>
+            <div class="stat-value">{{ worm_compliance_count }}</div>
+            <div class="stat-label">Compliance WORM</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Name, code, DARC-..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_trigger_type">Trigger</label>
+                <select id="id_trigger_type" name="trigger_type" class="form-select w-full">
+                    <option value="">All Triggers</option>
+                    {% for val, label in trigger_type_choices %}
+                    <option value="{{ val }}" {% if trigger_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_worm_mode">WORM Mode</label>
+                <select id="id_worm_mode" name="worm_mode" class="form-select w-full">
+                    <option value="">All Modes</option>
+                    {% for val, label in worm_mode_choices %}
+                    <option value="{{ val }}" {% if worm_mode == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_is_active">Status</label>
+                <select id="id_is_active" name="is_active" class="form-select w-full">
+                    <option value="">All</option>
+                    <option value="active" {% if is_active == 'active' %}selected{% endif %}>Active</option>
+                    <option value="inactive" {% if is_active == 'inactive' %}selected{% endif %}>Inactive</option>
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_volume">Target Volume</label>
+                <select id="id_volume" name="volume" class="form-select w-full">
+                    <option value="">All Volumes</option>
+                    {% for vol in volumes %}
+                    <option value="{{ vol.pk }}" {% if volume == vol.pk|stringformat:"d" %}selected{% endif %}>{{ vol.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:archive_policy_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if policies %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Policy</th>
+                        <th>Trigger</th>
+                        <th>Target Format</th>
+                        <th>WORM</th>
+                        <th>Target Volume</th>
+                        <th>Status</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in policies %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:archive_policy_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.name }}</a>
+                            <div class="text-xs text-muted">{{ item.code }} · Priority {{ item.priority }}</div>
+                        </td>
+                        <td>
+                            <span class="badge {{ item.trigger_type_badge }}">{{ item.get_trigger_type_display }}</span>
+                            {% if item.age_threshold_days %}
+                            <div class="text-xs text-muted">{{ item.age_threshold_days }} days</div>
+                            {% endif %}
+                        </td>
+                        <td class="text-sm">{{ item.get_default_target_format_display }}</td>
+                        <td><span class="badge {{ item.worm_mode_badge }}">{{ item.get_default_worm_mode_display }}</span></td>
+                        <td class="text-sm">{% if item.target_volume %}{{ item.target_volume.name }} <span class="text-xs text-muted">({{ item.target_volume.get_tier_display }})</span>{% else %}—{% endif %}</td>
+                        <td><span class="badge {{ item.status_badge }}">{% if item.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:archive_policy_preview' item.pk %}" class="btn btn-icon btn-outline" title="Dry-Run Preview" aria-label="Preview">
+                                    <i data-lucide="scan-search"></i>
+                                </a>
+                                <a href="{% url 'documents:archive_policy_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                {% if user.is_superuser or user.is_tenant_admin %}
+                                <a href="{% url 'documents:archive_policy_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:archive_policy_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete archive policy {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&trigger_type={{ trigger_type|urlencode }}&worm_mode={{ worm_mode|urlencode }}&is_active={{ is_active|urlencode }}&volume={{ volume|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&trigger_type={{ trigger_type|urlencode }}&worm_mode={{ worm_mode|urlencode }}&is_active={{ is_active|urlencode }}&volume={{ volume|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="sliders-horizontal"></i>
+            <h3>No archive policies defined</h3>
+            <p>Create an archive policy to define triggers, PDF/A defaults, WORM retention rules, and rehydration cooldowns.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
