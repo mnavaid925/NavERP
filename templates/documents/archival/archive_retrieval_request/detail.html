@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ req.number }} — {{ req.title }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archive_retrieval_request_list' %}">Retrieval &amp; Rehydration</a>
+            <span>/</span>
+            <span>{{ req.number }}</span>
+        </div>
+        <h1 class="page-title">{{ req.title }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archive_retrieval_request_list' %}" class="btn btn-outline">Back to List</a>
+        <a href="{% url 'documents:archive_retrieval_request_edit' req.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <form method="post" action="{% url 'documents:archive_retrieval_request_delete' req.pk %}" class="inline" onsubmit="return confirm('Delete retrieval request {{ req.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+    </div>
+</div>
+
+{% if grant_reveal %}
+<div class="mb-6 rounded-lg border-2 border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 p-4 text-sm text-amber-950 dark:text-amber-100">
+    <div class="font-semibold mb-2">One-Time Temporary Access Credentials (Shown Once — Copy Now)</div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs">
+        <div>
+            <span class="block text-muted mb-1">Grant Token URL Path</span>
+            <div class="bg-white dark:bg-slate-900 rounded border p-2 break-all">{% url 'documents:archive_retrieval_request_grant_view' grant_reveal.token %}</div>
+        </div>
+        <div>
+            <span class="block text-muted mb-1">One-Time Passcode</span>
+            <div class="bg-white dark:bg-slate-900 rounded border p-2 break-all">{{ grant_reveal.passcode }}</div>
+        </div>
+    </div>
+    <p class="text-xs mt-2 text-amber-900 dark:text-amber-200">Refreshing this page clears the one-time reveal. Only a salted password hash is persisted.</p>
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Retrieval Specification</h2>
+            <div class="flex flex-wrap gap-2">
+                <span class="badge {{ req.request_type_badge }}">{{ req.get_request_type_display }}</span>
+                <span class="badge {{ req.retrieval_tier_badge }}">{{ req.get_retrieval_tier_display }}</span>
+                <span class="badge {{ req.status_badge }}">{{ req.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Request Number</span><span class="font-mono">{{ req.number }}</span></div>
+            <div><span class="text-muted block">Archival Package</span><a href="{% url 'documents:archival_package_detail' req.archival_package.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ req.archival_package.number }} — {{ req.archival_package.title }}</a></div>
+            <div><span class="text-muted block">Document</span><a href="{% url 'documents:document_detail' req.document.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ req.document.number }} — {{ req.document.title }}</a></div>
+            <div><span class="text-muted block">Target Online Volume</span><span>{% if req.target_volume %}{{ req.target_volume.name }} ({{ req.target_volume.get_tier_display }}){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Estimated SLA</span><span>{{ req.display_sla_hours }}</span></div>
+            <div><span class="text-muted block">Access Window</span><span>{{ req.access_duration_hours }} hours</span></div>
+            <div><span class="text-muted block">Requested By</span><span>{% if req.requested_by %}{{ req.requested_by.get_full_name|default:req.requested_by.username }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Requested At</span><span>{{ req.requested_at|date:"M d, Y H:i" }}</span></div>
+            <div><span class="text-muted block">Approved By</span><span>{% if req.approved_by %}{{ req.approved_by.get_full_name|default:req.approved_by.username }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Approved At</span><span>{{ req.approved_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            <div><span class="text-muted block">Rehydrated At</span><span>{{ req.rehydrated_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            <div><span class="text-muted block">Ready At</span><span>{{ req.ready_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            <div><span class="text-muted block">Re-Archive Due</span><span>{{ req.re_archive_due_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            <div><span class="text-muted block">Anti-Thrash Cooldown Until</span><span>{{ req.cooldown_until|date:"M d, Y"|default:"—" }}</span></div>
+            <div><span class="text-muted block">Recipient Party</span><span>{% if req.recipient_party %}{{ req.recipient_party.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Recipient Contact</span><span>{{ req.recipient_name|default:"—" }}{% if req.recipient_email %} ({{ req.recipient_email }}){% endif %}</span></div>
+            <div><span class="text-muted block">Core Restore Record</span><span>{% if req.core_restore_record %}{{ req.core_restore_record }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Legal Hold Checked</span><span class="badge {% if req.legal_hold_checked %}badge-green{% else %}badge-slate{% endif %}">{{ req.legal_hold_checked|yesno:"Checked,Unchecked" }}</span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Business Justification</span><span>{{ req.business_justification }}</span></div>
+            {% if req.rejection_reason %}
+            <div class="sm:col-span-2"><span class="text-muted block">Rejection Reason</span><span class="text-red">{{ req.rejection_reason }}</span></div>
+            {% endif %}
+            {% if req.notes %}
+            <div class="sm:col-span-2"><span class="text-muted block">Notes</span><span>{{ req.notes }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Workflow Actions</h2>
+            </div>
+            <div class="card-body space-y-3">
+                {% if req.status == 'requested' or req.status == 'pending_approval' %}
+                <form method="post" action="{% url 'documents:archive_retrieval_request_approve' req.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary w-full">
+                        <i data-lucide="check-circle"></i>
+                        <span>Approve Request</span>
+                    </button>
+                </form>
+                {% endif %}
+                {% if req.status == 'approved' or req.status == 'rehydrating' %}
+                <form method="post" action="{% url 'documents:archive_retrieval_request_mark_ready' req.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary w-full">
+                        <i data-lucide="package-check"></i>
+                        <span>Mark Ready &amp; Start Cooldown</span>
+                    </button>
+                </form>
+                {% endif %}
+                {% if req.status == 'requested' or req.status == 'pending_approval' or req.status == 'approved' %}
+                <form method="post" action="{% url 'documents:archive_retrieval_request_reject' req.pk %}" class="space-y-2 pt-2 border-t">
+                    {% csrf_token %}
+                    <label class="form-label" for="id_rejection_reason">Rejection Reason</label>
+                    <textarea id="id_rejection_reason" name="rejection_reason" rows="2" class="form-textarea w-full" placeholder="Optional reason..."></textarea>
+                    <button type="submit" class="btn btn-danger w-full">
+                        <i data-lucide="x-circle"></i>
+                        <span>Reject Request</span>
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Temporary Access Grant</h2>
+                {% if req.is_grant_usable %}
+                <span class="badge badge-green">Active</span>
+                {% elif req.revoked_at %}
+                <span class="badge badge-red">Revoked</span>
+                {% else %}
+                <span class="badge badge-muted">Inactive</span>
+                {% endif %}
+            </div>
+            <div class="card-body space-y-3 text-sm">
+                <div class="flex items-center justify-between"><span class="text-muted">Expires</span><span>{{ req.grant_expires_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Accesses Used</span><span>{{ req.download_count }} / {{ req.max_downloads }}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Allow Download</span><span class="badge {% if req.allow_download %}badge-amber{% else %}badge-slate{% endif %}">{{ req.allow_download|yesno:"Yes,Preview Only" }}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Last Accessed</span><span>{{ req.last_accessed_at|date:"M d, Y H:i"|default:"Never" }}</span></div>
+                {% if req.revoked_by %}
+                <div class="flex items-center justify-between"><span class="text-muted">Revoked By</span><span>{{ req.revoked_by.get_full_name|default:req.revoked_by.username }}</span></div>
+                {% endif %}
+                {% if user.is_superuser or user.is_tenant_admin %}
+                {% if req.status == 'approved' or req.status == 'rehydrating' or req.status == 'ready' %}
+                <form method="post" action="{% url 'documents:archive_retrieval_request_issue_grant' req.pk %}" class="pt-3 border-t space-y-2">
+                    {% csrf_token %}
+                    {% for field in grant_form %}
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}<div class="text-xs text-muted">{{ field.help_text }}</div>{% endif %}
+                    </div>
+                    {% endfor %}
+                    <button type="submit" class="btn btn-outline w-full">
+                        <i data-lucide="key-round"></i>
+                        <span>Issue / Rotate Grant</span>
+                    </button>
+                </form>
+                {% endif %}
+                {% if req.is_grant_active and not req.revoked_at %}
+                <form method="post" action="{% url 'documents:archive_retrieval_request_revoke_grant' req.pk %}" onsubmit="return confirm('Revoke temporary access grant for {{ req.number }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger w-full">
+                        <i data-lucide="shield-off"></i>
+                        <span>Revoke Grant</span>
+                    </button>
+                </form>
+                {% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
