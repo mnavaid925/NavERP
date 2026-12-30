@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Retrieval &amp; Rehydration Requests — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archival_dashboard' %}">Archival &amp; Preservation</a>
+            <span>/</span>
+            <span>Retrieval &amp; Rehydration</span>
+        </div>
+        <h1 class="page-title">Retrieval &amp; Rehydration</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archival_search' %}" class="btn btn-outline">
+            <i data-lucide="search"></i>
+            <span>Archive Search</span>
+        </a>
+        <a href="{% url 'documents:archive_retrieval_request_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Retrieval Request</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Rehydration Scope Note:</strong> Approval, SLA priority tiers, re-archive due dates, anti-thrash cooldowns, and token-gated temporary access grants are tracked locally. No cloud Glacier/Azure restore API calls are executed inside NavERP.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="rotate-ccw"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Total Requests</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="clock"></i></div>
+        <div>
+            <div class="stat-value">{{ pending_count }}</div>
+            <div class="stat-label">Pending Approval</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ ready_count }}</div>
+            <div class="stat-label">Ready</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="key-round"></i></div>
+        <div>
+            <div class="stat-value">{{ active_grants_count }}</div>
+            <div class="stat-label">Active Grants</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alarm-clock"></i></div>
+        <div>
+            <div class="stat-value">{{ overdue_rearchive_count }}</div>
+            <div class="stat-label">Overdue Re-Archive</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DRHY-, title, DAIP-, recipient..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_request_type">Request Type</label>
+                <select id="id_request_type" name="request_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in request_type_choices %}
+                    <option value="{{ val }}" {% if request_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_retrieval_tier">SLA Tier</label>
+                <select id="id_retrieval_tier" name="retrieval_tier" class="form-select w-full">
+                    <option value="">All Tiers</option>
+                    {% for val, label in retrieval_tier_choices %}
+                    <option value="{{ val }}" {% if retrieval_tier == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:archive_retrieval_request_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if requests_list %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Request / Package</th>
+                        <th>Type</th>
+                        <th>SLA Tier</th>
+                        <th>Status</th>
+                        <th>Requested By</th>
+                        <th>Grant</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in requests_list %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:archive_retrieval_request_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.title }}</a>
+                            <div class="text-xs text-muted">{{ item.archival_package.number }} · {{ item.document.number }}</div>
+                        </td>
+                        <td><span class="badge {{ item.request_type_badge }}">{{ item.get_request_type_display }}</span></td>
+                        <td>
+                            <span class="badge {{ item.retrieval_tier_badge }}">{{ item.get_retrieval_tier_display }}</span>
+                            <div class="text-xs text-muted mt-0.5">{{ item.display_sla_hours }}</div>
+                        </td>
+                        <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                        <td>{% if item.requested_by %}{{ item.requested_by.get_full_name|default:item.requested_by.username }}{% else %}—{% endif %}</td>
+                        <td>
+                            {% if item.is_grant_usable %}
+                            <span class="badge badge-green">Active</span>
+                            {% elif item.revoked_at %}
+                            <span class="badge badge-red">Revoked</span>
+                            {% else %}
+                            <span class="badge badge-muted">None</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:archive_retrieval_request_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                <a href="{% url 'documents:archive_retrieval_request_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:archive_retrieval_request_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete retrieval request {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&request_type={{ request_type|urlencode }}&retrieval_tier={{ retrieval_tier|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&request_type={{ request_type|urlencode }}&retrieval_tier={{ retrieval_tier|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="rotate-ccw"></i>
+            <h3>No retrieval requests yet</h3>
+            <p>Submit a retrieval or rehydration request for an archived package to manage SLA priority, cooldowns, and temporary access grants.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
