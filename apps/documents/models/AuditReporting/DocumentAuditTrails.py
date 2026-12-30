@@ -36,6 +36,13 @@ class DocumentAuditTrail(TenantNumbered):
         ("purged", "Document Purged"),
         ("dlp_violation", "DLP Violation Blocked"),
         ("auditor_portal_accessed", "Auditor Portal Inspection"),
+        ("archived", "Document Archived"),
+        ("fixity_verified", "Fixity Check Verified"),
+        ("fixity_mismatch", "Fixity Check Mismatch"),
+        ("worm_locked", "WORM Vault Locked"),
+        ("format_migrated", "Format Migrated / Normalized"),
+        ("rehydration_requested", "Archive Rehydration Requested"),
+        ("archive_access_granted", "Temporary Archive Access Granted"),
     )
 
     ACTION_TYPE_CSS = {
@@ -61,6 +68,13 @@ class DocumentAuditTrail(TenantNumbered):
         "purged": "badge-red",
         "dlp_violation": "badge-red",
         "auditor_portal_accessed": "badge-info",
+        "archived": "badge-slate",
+        "fixity_verified": "badge-green",
+        "fixity_mismatch": "badge-red",
+        "worm_locked": "badge-info",
+        "format_migrated": "badge-info",
+        "rehydration_requested": "badge-amber",
+        "archive_access_granted": "badge-amber",
     }
 
     RESULT_CSS = {
