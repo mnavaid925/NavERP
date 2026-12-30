@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Preview {{ policy.number }} — {{ policy.name }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archive_policy_list' %}">Archive Policies</a>
+            <span>/</span>
+            <a href="{% url 'documents:archive_policy_detail' policy.pk %}">{{ policy.number }}</a>
+            <span>/</span>
+            <span>Dry-Run Preview</span>
+        </div>
+        <h1 class="page-title">Dry-Run Eligibility Preview: {{ policy.name }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archive_policy_detail' policy.pk %}" class="btn btn-outline">Back to Policy</a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+    <strong>Dry-Run Only:</strong> This preview modifies no documents and creates no archival packages. Documents under an active legal hold remain flagged for preservation review. Note: <code>Document</code> has no direct folder FK, so <em>target folder</em> does not narrow preview rows.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="files"></i></div>
+        <div>
+            <div class="stat-value">{{ total_eligible }}</div>
+            <div class="stat-label">Eligible Documents</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="shield-alert"></i></div>
+        <div>
+            <div class="stat-value">{{ on_hold_count }}</div>
+            <div class="stat-label">On Active Legal Hold</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if eligible_docs %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Title</th>
+                        <th>Type</th>
+                        <th>Classification</th>
+                        <th>Status</th>
+                        <th>Owner</th>
+                        <th>Updated</th>
+                        <th>Legal Hold</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for doc in eligible_docs %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ doc.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:document_detail' doc.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ doc.title }}</a>
+                        </td>
+                        <td class="text-sm">{{ doc.get_document_type_display }}</td>
+                        <td><span class="badge {{ doc.classification_badge_class }}">{{ doc.get_classification_display }}</span></td>
+                        <td><span class="badge {{ doc.status_badge_class }}">{{ doc.get_status_display }}</span></td>
+                        <td>{% if doc.owner %}{{ doc.owner.get_full_name|default:doc.owner.username }}{% else %}—{% endif %}</td>
+                        <td class="text-xs text-muted">{{ doc.updated_at|date:"M d, Y" }}</td>
+                        <td>
+                            {% if doc.has_active_hold %}
+                            <span class="badge badge-red">Active Hold</span>
+                            {% else %}
+                            <span class="badge badge-green">Clear</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="scan-search"></i>
+            <h3>No eligible documents matched</h3>
+            <p>Adjust this policy's trigger, document type, classification, or age threshold to match active documents.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
