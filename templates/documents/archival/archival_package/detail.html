@@ -48,7 +48,7 @@
 <div class="mb-4 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-900 dark:text-red-200">
     <strong>Active Legal Hold:</strong> Document {{ package.document.number }} is under {{ active_legal_holds|length }} active preservation hold{{ active_legal_holds|length|pluralize }}. Expiration, destruction, and package deletion are blocked.
     {% for hold in active_legal_holds %}
-    <div class="text-xs mt-1">{{ hold.number }} — {{ hold.matter_name }} (issued by {% if hold.issued_by %}{{ hold.issued_by.get_full_name|default:hold.issued_by.username }}{% else %}—{% endif %})</div>
+    <div class="text-xs mt-1">{{ hold.number }} — {{ hold.matter_name }} (placed by {% if hold.placed_by %}{{ hold.placed_by.get_full_name|default:hold.placed_by.username }}{% else %}—{% endif %})</div>
     {% endfor %}
 </div>
 {% endif %}
