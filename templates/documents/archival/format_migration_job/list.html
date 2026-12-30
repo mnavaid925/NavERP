@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Format Migration &amp; Normalization — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archival_dashboard' %}">Archival &amp; Preservation</a>
+            <span>/</span>
+            <span>Format Migrations</span>
+        </div>
+        <h1 class="page-title">Format Migration &amp; Normalization</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archival_package_list' %}" class="btn btn-outline">
+            <i data-lucide="archive"></i>
+            <span>Packages</span>
+        </a>
+        <a href="{% url 'documents:format_migration_job_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Migration Job</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Conversion Scope Note:</strong> NavERP tracks dual-copy normalization jobs, PRONOM PUIDs, and validation reports. External converter binaries (LibreOffice, Ghostscript, FFmpeg, veraPDF) are not executed automatically inside NavERP.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="repeat"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Total Jobs</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="clock"></i></div>
+        <div>
+            <div class="stat-value">{{ queued_count }}</div>
+            <div class="stat-label">Queued</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ completed_count }}</div>
+            <div class="stat-label">Completed</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="alert-triangle"></i></div>
+        <div>
+            <div class="stat-value">{{ warning_count }}</div>
+            <div class="stat-label">With Warnings</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="x-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ validation_failed_count }}</div>
+            <div class="stat-label">Validation Failed</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DMIG-, DOC-, PUID..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_job_status">Job Status</label>
+                <select id="id_job_status" name="job_status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in job_status_choices %}
+                    <option value="{{ val }}" {% if job_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_migration_type">Type</label>
+                <select id="id_migration_type" name="migration_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in migration_type_choices %}
+                    <option value="{{ val }}" {% if migration_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_target_format">Target Format</label>
+                <select id="id_target_format" name="target_format" class="form-select w-full">
+                    <option value="">All Formats</option>
+                    {% for val, label in target_format_choices %}
+                    <option value="{{ val }}" {% if target_format == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_validation_status">Validation</label>
+                <select id="id_validation_status" name="validation_status" class="form-select w-full">
+                    <option value="">All Validation</option>
+                    {% for val, label in validation_status_choices %}
+                    <option value="{{ val }}" {% if validation_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:format_migration_job_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if jobs %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Document</th>
+                        <th>Type</th>
+                        <th>Source → Target</th>
+                        <th>Engine</th>
+                        <th>Job Status</th>
+                        <th>Validation</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in jobs %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:format_migration_job_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.document.number }} — {{ item.document.title }}</a>
+                            <div class="text-xs text-muted">v{{ item.source_version.version_label }}{% if item.target_version %} → v{{ item.target_version.version_label }}{% endif %}</div>
+                        </td>
+                        <td><span class="badge {{ item.migration_type_badge }}">{{ item.get_migration_type_display }}</span></td>
+                        <td class="text-sm">
+                            <span>{{ item.source_format|default:"Original" }} → {{ item.get_target_format_display }}</span>
+                            {% if item.source_pronom_puid or item.target_pronom_puid %}
+                            <div class="text-xs text-muted font-mono">{{ item.source_pronom_puid|default:"—" }} → {{ item.target_pronom_puid|default:"—" }}</div>
+                            {% endif %}
+                        </td>
+                        <td class="text-sm">{{ item.get_conversion_engine_display }}</td>
+                        <td><span class="badge {{ item.job_status_badge }}">{{ item.get_job_status_display }}</span></td>
+                        <td><span class="badge {{ item.validation_status_badge }}">{{ item.get_validation_status_display }}</span></td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:format_migration_job_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                <a href="{% url 'documents:format_migration_job_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                <form method="post" action="{% url 'documents:format_migration_job_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete migration job {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&job_status={{ job_status|urlencode }}&migration_type={{ migration_type|urlencode }}&target_format={{ target_format|urlencode }}&validation_status={{ validation_status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&job_status={{ job_status|urlencode }}&migration_type={{ migration_type|urlencode }}&target_format={{ target_format|urlencode }}&validation_status={{ validation_status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="repeat"></i>
+            <h3>No format migration jobs queued</h3>
+            <p>Track PDF/A normalization and obsolescence migration jobs while retaining original source bitstreams.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
