@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ package.number }} — {{ package.title }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archival_package_list' %}">Archival Packages</a>
+            <span>/</span>
+            <span>{{ package.number }}</span>
+        </div>
+        <h1 class="page-title">{{ package.title }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archival_package_list' %}" class="btn btn-outline">Back to List</a>
+        <a href="{% url 'documents:archival_package_export_manifest' package.pk %}" class="btn btn-outline">
+            <i data-lucide="download"></i>
+            <span>Export Manifest JSON</span>
+        </a>
+        <form method="post" action="{% url 'documents:archival_package_verify_fixity' package.pk %}" class="inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline">
+                <i data-lucide="fingerprint"></i>
+                <span>Verify Fixity</span>
+            </button>
+        </form>
+        <a href="{% url 'documents:archival_package_edit' package.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        {% if can_delete %}
+        <form method="post" action="{% url 'documents:archival_package_delete' package.pk %}" class="inline" onsubmit="return confirm('Delete archival package {{ package.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+{% if active_legal_holds %}
+<div class="mb-4 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-900 dark:text-red-200">
+    <strong>Active Legal Hold:</strong> Document {{ package.document.number }} is under {{ active_legal_holds|length }} active preservation hold{{ active_legal_holds|length|pluralize }}. Expiration, destruction, and package deletion are blocked.
+    {% for hold in active_legal_holds %}
+    <div class="text-xs mt-1">{{ hold.number }} — {{ hold.matter_name }} (issued by {% if hold.issued_by %}{{ hold.issued_by.get_full_name|default:hold.issued_by.username }}{% else %}—{% endif %})</div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Preservation Scope Note:</strong> Live fixity verification reads bytes from the attached local <code>DocumentVersion.file</code> only when present and readable. Cloud WORM locks (S3/Azure/GCS) and external TSA/blockchain anchor submissions are recorded metadata only and are not executed externally inside NavERP.
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">OAIS Package Metadata</h2>
+            <div class="flex flex-wrap gap-2">
+                <span class="badge {{ package.package_type_badge }}">{{ package.get_package_type_display }}</span>
+                <span class="badge {{ package.oais_status_badge }}">{{ package.get_oais_status_display }}</span>
+                <span class="badge {{ package.fixity_status_badge }}">Fixity: {{ package.get_fixity_status_display }}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Package Number</span><span class="font-mono">{{ package.number }}</span></div>
+            <div><span class="text-muted block">Document</span><a href="{% url 'documents:document_detail' package.document.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ package.document.number }} — {{ package.document.title }}</a></div>
+            <div><span class="text-muted block">Version</span><span>{% if package.version %}v{{ package.version.version_label }} ({{ package.version.number }}){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Policy</span><span>{% if package.policy %}<a href="{% url 'documents:archive_policy_detail' package.policy.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ package.policy.code }}</a>{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Package Format</span><span>{{ package.get_package_format_display }}</span></div>
+            <div><span class="text-muted block">Preservation Format</span><span>{{ package.get_preservation_format_display }}</span></div>
+            <div><span class="text-muted block">PRONOM PUID</span><span class="font-mono">{{ package.pronom_puid|default:"—" }}</span></div>
+            <div><span class="text-muted block">Format Risk</span><span class="badge {{ package.format_risk_badge }}">{{ package.get_format_risk_level_display }}</span></div>
+            <div><span class="text-muted block">Detected MIME</span><span class="font-mono text-xs">{{ package.detected_mime_type|default:"—" }}</span></div>
+            <div><span class="text-muted block">Recorded Size</span><span>{{ package.display_size }}</span></div>
+            <div><span class="text-muted block">Storage Volume</span><span>{% if package.storage_volume %}{{ package.storage_volume.name }} ({{ package.storage_volume.get_tier_display }}){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Storage Location</span><span class="font-mono text-xs">{{ package.storage_location|default:"—" }}</span></div>
+            <div><span class="text-muted block">Record Declaration</span><span>{% if package.record_declaration %}{{ package.record_declaration.number }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Core Data Archive</span><span>{% if package.core_data_archive %}{{ package.core_data_archive }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Encryption Key Handle</span><span>{% if package.encryption_key %}{{ package.encryption_key.name }} ({{ package.encryption_key.prefix }}…){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Archived By</span><span>{% if package.archived_by %}{{ package.archived_by.get_full_name|default:package.archived_by.username }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Archived At</span><span>{{ package.archived_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+            <div><span class="text-muted block">Expires At</span><span>{{ package.expires_at|date:"M d, Y"|default:"—" }}</span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Expected Checksum ({{ package.get_checksum_algorithm_display }})</span><span class="font-mono text-xs break-all">{{ package.expected_checksum|default:"—" }}</span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Last Computed Checksum</span><span class="font-mono text-xs break-all">{{ package.last_computed_checksum|default:"—" }}</span></div>
+            <div class="sm:col-span-2"><span class="text-muted block">Audit Chain Hash Snapshot</span><span class="font-mono text-xs break-all">{{ package.audit_chain_hash_ref|default:"—" }}</span></div>
+            {% if package.notes %}
+            <div class="sm:col-span-2"><span class="text-muted block">Notes</span><span>{{ package.notes }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">WORM &amp; Vault Lock</h2>
+                <span class="badge {{ package.vault_lock_badge }}">{{ package.get_vault_lock_state_display }}</span>
+            </div>
+            <div class="card-body space-y-3 text-sm">
+                <div class="flex items-center justify-between"><span class="text-muted">WORM Mode</span><span class="badge {{ package.worm_mode_badge }}">{{ package.get_worm_mode_display }}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Retain Until</span><span>{{ package.worm_retain_until|date:"M d, Y"|default:"—" }}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Locked At</span><span>{{ package.vault_locked_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Locked By</span><span>{% if package.vault_locked_by %}{{ package.vault_locked_by.get_full_name|default:package.vault_locked_by.username }}{% else %}—{% endif %}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Fixity Checks</span><span>{{ package.fixity_check_count }} ({{ package.last_fixity_check_at|date:"M d, Y H:i"|default:"Never" }})</span></div>
+                {% if can_advance_vault_lock %}
+                <form method="post" action="{% url 'documents:archival_package_advance_vault_lock' package.pk %}" class="pt-2 border-t" onsubmit="return confirm('Advance vault lock state for {{ package.number }}? Compliance mode becomes irreversible once locked.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary w-full">
+                        <i data-lucide="lock"></i>
+                        <span>{% if package.vault_lock_state == 'unlocked' %}Initiate Vault Lock{% else %}Finalize Immutable Lock{% endif %}</span>
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Tamper-Proof Anchor</h2>
+                <span class="badge {{ package.anchor_status_badge }}">{{ package.get_anchor_status_display }}</span>
+            </div>
+            <div class="card-body space-y-3 text-sm">
+                <div><span class="text-muted block">Method</span><span>{{ package.get_anchor_method_display }}</span></div>
+                <div><span class="text-muted block">Merkle Root</span><span class="font-mono text-xs break-all">{{ package.anchor_merkle_root|default:"—" }}</span></div>
+                <div><span class="text-muted block">Reference</span><span class="font-mono text-xs break-all">{{ package.anchor_reference|default:"—" }}</span></div>
+                <div><span class="text-muted block">Anchored At</span><span>{{ package.anchored_at|date:"M d, Y H:i"|default:"—" }}</span></div>
+                {% if user.is_superuser or user.is_tenant_admin %}
+                <form method="post" action="{% url 'documents:archival_package_anchor' package.pk %}" class="pt-2 border-t space-y-2">
+                    {% csrf_token %}
+                    <label class="form-label" for="id_anchor_method">Prepare / Record Anchor</label>
+                    <select id="id_anchor_method" name="anchor_method" class="form-select w-full">
+                        {% for val, label in anchor_method_choices %}
+                        <option value="{{ val }}" {% if package.anchor_method == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-outline w-full">
+                        <i data-lucide="link-2"></i>
+                        <span>Compute Merkle &amp; Record</span>
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">PREMIS Preservation Events</h2>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for evt in package.premis_events_json %}
+            <div class="rounded border border-slate-200 dark:border-slate-700 p-3">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium">{{ evt.event_type }}</span>
+                    <span class="badge {% if evt.outcome == 'valid' or evt.outcome == 'success' or evt.outcome == 'locked' %}badge-green{% elif evt.outcome == 'mismatch' or evt.outcome == 'error' %}badge-red{% else %}badge-amber{% endif %}">{{ evt.outcome }}</span>
+                </div>
+                <div class="text-xs text-muted mt-1">{{ evt.detail }}</div>
+                <div class="text-xs text-muted mt-1">{{ evt.actor|default:"System" }} · {{ evt.timestamp }}</div>
+            </div>
+            {% empty %}
+            <p class="text-muted">No PREMIS events recorded yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">BagIt / PREMIS Manifest JSON</h2>
+        </div>
+        <div class="card-body space-y-3 text-xs">
+            <div>
+                <div class="text-muted font-medium mb-1">Bag Manifest</div>
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ package.bag_manifest_json }}</pre>
+            </div>
+            <div>
+                <div class="text-muted font-medium mb-1">PREMIS Agents</div>
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ package.premis_agents_json }}</pre>
+            </div>
+            <div>
+                <div class="text-muted font-medium mb-1">PREMIS Rights</div>
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ package.premis_rights_json }}</pre>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Format Migration Jobs</h2>
+            <a href="{% url 'documents:format_migration_job_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for job in migration_jobs %}
+            <a href="{% url 'documents:format_migration_job_detail' job.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ job.number }} — {{ job.get_target_format_display }}</span>
+                <span class="badge {{ job.job_status_badge }}">{{ job.get_job_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No format migration jobs linked to this package.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Retrieval &amp; Rehydration Requests</h2>
+            <a href="{% url 'documents:archive_retrieval_request_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for rr in retrieval_requests %}
+            <a href="{% url 'documents:archive_retrieval_request_detail' rr.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ rr.number }} — {{ rr.title }}</span>
+                <span class="badge {{ rr.status_badge }}">{{ rr.get_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No retrieval requests for this package.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
