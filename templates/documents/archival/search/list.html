@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Archived Document Search — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archival_dashboard' %}">Archival &amp; Preservation</a>
+            <span>/</span>
+            <span>Archive Search</span>
+        </div>
+        <h1 class="page-title">Archived Document Search</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archive_retrieval_request_list' %}" class="btn btn-outline">Retrieval Requests</a>
+        <a href="{% url 'documents:archival_package_list' %}" class="btn btn-outline">All Packages</a>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0 lg:col-span-2">
+                <label class="form-label" for="id_q">Keyword / Text / Number</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Title, DOC-, DAIP-, tags, extracted text, MIME..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_pronom_puid">PRONOM PUID</label>
+                <input type="text" id="id_pronom_puid" name="pronom_puid" value="{{ pronom_puid }}" placeholder="e.g. fmt/477" class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_oais_status">OAIS Status</label>
+                <select id="id_oais_status" name="oais_status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in oais_status_choices %}
+                    <option value="{{ val }}" {% if oais_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_format_risk">Format Risk</label>
+                <select id="id_format_risk" name="format_risk" class="form-select w-full">
+                    <option value="">All Risks</option>
+                    {% for val, label in format_risk_choices %}
+                    <option value="{{ val }}" {% if format_risk == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_worm_mode">WORM Mode</label>
+                <select id="id_worm_mode" name="worm_mode" class="form-select w-full">
+                    <option value="">All Modes</option>
+                    {% for val, label in worm_mode_choices %}
+                    <option value="{{ val }}" {% if worm_mode == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_fixity_status">Fixity</label>
+                <select id="id_fixity_status" name="fixity_status" class="form-select w-full">
+                    <option value="">All Fixity</option>
+                    {% for val, label in fixity_status_choices %}
+                    <option value="{{ val }}" {% if fixity_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_volume">Storage Volume</label>
+                <select id="id_volume" name="volume" class="form-select w-full">
+                    <option value="">All Volumes</option>
+                    {% for vol in volumes %}
+                    <option value="{{ vol.pk }}" {% if volume == vol.pk|stringformat:"d" %}selected{% endif %}>{{ vol.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_policy">Policy</label>
+                <select id="id_policy" name="policy" class="form-select w-full">
+                    <option value="">All Policies</option>
+                    {% for pol in policies %}
+                    <option value="{{ pol.pk }}" {% if policy == pol.pk|stringformat:"d" %}selected{% endif %}>{{ pol.code }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2 lg:col-span-3 justify-end">
+                <button type="submit" class="btn btn-primary">Search Archive</button>
+                <a href="{% url 'documents:archival_search' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Search Results</h2>
+        <span class="text-sm text-muted">{{ total_results }} package{{ total_results|pluralize }}</span>
+    </div>
+    <div class="card-body p-0">
+        {% if packages %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Package</th>
+                        <th>Document</th>
+                        <th>Format / PUID</th>
+                        <th>Volume</th>
+                        <th>OAIS Status</th>
+                        <th>Fixity</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in packages %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'documents:archival_package_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.number }} — {{ item.title }}</a>
+                            <div class="text-xs text-muted">{{ item.display_size }}</div>
+                        </td>
+                        <td class="text-sm">{{ item.document.number }} — {{ item.document.title }}</td>
+                        <td class="text-sm">
+                            {{ item.get_preservation_format_display }}
+                            {% if item.pronom_puid %}<div class="font-mono text-xs text-muted">{{ item.pronom_puid }}</div>{% endif %}
+                        </td>
+                        <td class="text-sm">{% if item.storage_volume %}{{ item.storage_volume.name }}{% else %}—{% endif %}</td>
+                        <td><span class="badge {{ item.oais_status_badge }}">{{ item.get_oais_status_display }}</span></td>
+                        <td><span class="badge {{ item.fixity_status_badge }}">{{ item.get_fixity_status_display }}</span></td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:archival_package_detail' item.pk %}" class="btn btn-icon btn-outline" title="View Package" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&pronom_puid={{ pronom_puid|urlencode }}&oais_status={{ oais_status|urlencode }}&format_risk={{ format_risk|urlencode }}&worm_mode={{ worm_mode|urlencode }}&fixity_status={{ fixity_status|urlencode }}&volume={{ volume|urlencode }}&policy={{ policy|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&pronom_puid={{ pronom_puid|urlencode }}&oais_status={{ oais_status|urlencode }}&format_risk={{ format_risk|urlencode }}&worm_mode={{ worm_mode|urlencode }}&fixity_status={{ fixity_status|urlencode }}&volume={{ volume|urlencode }}&policy={{ policy|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="search"></i>
+            <h3>No archived packages matched your query</h3>
+            <p>Broaden your keyword, PRONOM PUID, or facet filters to search archived records.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
