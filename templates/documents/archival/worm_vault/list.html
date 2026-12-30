@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}WORM Storage &amp; Tamper-Proofing — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archival_dashboard' %}">Archival &amp; Preservation</a>
+            <span>/</span>
+            <span>WORM Vault</span>
+        </div>
+        <h1 class="page-title">WORM Storage &amp; Tamper-Proofing</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archival_dashboard' %}" class="btn btn-outline">Dashboard</a>
+        <a href="{% url 'documents:archival_package_list' %}" class="btn btn-outline">All Packages</a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Tamper-Proofing Disclosure:</strong> Compliance lock immutability is enforced at the Django model/view layer inside NavERP. External cloud Object Lock / Vault Lock APIs and blockchain/TSA network anchoring are recorded proof metadata only.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="shield"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Vault Records</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="lock"></i></div>
+        <div>
+            <div class="stat-value">{{ compliance_locked_count }}</div>
+            <div class="stat-label">Compliance Locked</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="hourglass"></i></div>
+        <div>
+            <div class="stat-value">{{ lock_in_progress_count }}</div>
+            <div class="stat-label">Lock In Progress</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="scale"></i></div>
+        <div>
+            <div class="stat-value">{{ governance_count }}</div>
+            <div class="stat-label">Governance Mode</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="link-2"></i></div>
+        <div>
+            <div class="stat-value">{{ anchored_count }}</div>
+            <div class="stat-label">Anchored ({{ legal_hold_count }} hold)</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DAIP-, DOC-, Merkle root..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_worm_mode">WORM Mode</label>
+                <select id="id_worm_mode" name="worm_mode" class="form-select w-full">
+                    <option value="">All Modes</option>
+                    {% for val, label in worm_mode_choices %}
+                    <option value="{{ val }}" {% if worm_mode == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_vault_lock_state">Vault Lock State</label>
+                <select id="id_vault_lock_state" name="vault_lock_state" class="form-select w-full">
+                    <option value="">All Lock States</option>
+                    {% for val, label in vault_lock_state_choices %}
+                    <option value="{{ val }}" {% if vault_lock_state == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_anchor_status">Anchor Status</label>
+                <select id="id_anchor_status" name="anchor_status" class="form-select w-full">
+                    <option value="">All Anchor States</option>
+                    {% for val, label in anchor_status_choices %}
+                    <option value="{{ val }}" {% if anchor_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:archival_worm_vault' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if packages %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Package</th>
+                        <th>WORM Mode</th>
+                        <th>Vault Lock</th>
+                        <th>Retain Until</th>
+                        <th>Anchor</th>
+                        <th>Legal Hold</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in packages %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'documents:archival_package_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.number }} — {{ item.title }}</a>
+                            <div class="text-xs text-muted">{{ item.document.number }}{% if item.storage_volume %} · {{ item.storage_volume.name }}{% endif %}</div>
+                        </td>
+                        <td><span class="badge {{ item.worm_mode_badge }}">{{ item.get_worm_mode_display }}</span></td>
+                        <td><span class="badge {{ item.vault_lock_badge }}">{{ item.get_vault_lock_state_display }}</span></td>
+                        <td class="text-sm">{{ item.worm_retain_until|date:"M d, Y"|default:"—" }}</td>
+                        <td>
+                            <span class="badge {{ item.anchor_status_badge }}">{{ item.get_anchor_status_display }}</span>
+                            {% if item.anchor_merkle_root %}
+                            <div class="font-mono text-xs text-muted mt-0.5">{{ item.anchor_merkle_root|slice:":12" }}…</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if item.has_active_hold %}
+                            <span class="badge badge-red">Active Hold</span>
+                            {% else %}
+                            <span class="badge badge-green">Clear</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:archival_package_detail' item.pk %}" class="btn btn-icon btn-outline" title="Inspect" aria-label="Inspect">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&worm_mode={{ worm_mode|urlencode }}&vault_lock_state={{ vault_lock_state|urlencode }}&anchor_status={{ anchor_status|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&worm_mode={{ worm_mode|urlencode }}&vault_lock_state={{ vault_lock_state|urlencode }}&anchor_status={{ anchor_status|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="shield-check"></i>
+            <h3>No archival packages in vault view</h3>
+            <p>Adjust filters or register archival packages to monitor WORM lock posture and cryptographic anchor proofs.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
