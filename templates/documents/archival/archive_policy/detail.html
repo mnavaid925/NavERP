@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ policy.number }} — {{ policy.name }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archive_policy_list' %}">Archive Policies</a>
+            <span>/</span>
+            <span>{{ policy.number }}</span>
+        </div>
+        <h1 class="page-title">{{ policy.name }}</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archive_policy_list' %}" class="btn btn-outline">Back to List</a>
+        <a href="{% url 'documents:archive_policy_preview' policy.pk %}" class="btn btn-outline">
+            <i data-lucide="scan-search"></i>
+            <span>Dry-Run Preview ({{ eligible_preview_count }})</span>
+        </a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:archive_policy_edit' policy.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <form method="post" action="{% url 'documents:archive_policy_delete' policy.pk %}" class="inline" onsubmit="return confirm('Delete archive policy {{ policy.number }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">
+                <i data-lucide="trash-2"></i>
+                <span>Delete</span>
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+    <div class="card lg:col-span-2">
+        <div class="card-header">
+            <h2 class="card-title">Policy Specification</h2>
+            <div class="flex gap-2">
+                <span class="badge {{ policy.trigger_type_badge }}">{{ policy.get_trigger_type_display }}</span>
+                <span class="badge {{ policy.status_badge }}">{% if policy.is_active %}Active{% else %}Inactive{% endif %}</span>
+            </div>
+        </div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><span class="text-muted block">Policy Number</span><span class="font-mono">{{ policy.number }}</span></div>
+            <div><span class="text-muted block">Code</span><span class="font-mono">{{ policy.code }}</span></div>
+            <div><span class="text-muted block">Trigger Type</span><span>{{ policy.get_trigger_type_display }}</span></div>
+            <div><span class="text-muted block">Age Threshold</span><span>{% if policy.age_threshold_days %}{{ policy.age_threshold_days }} days{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Target Document Type</span><span>{{ policy.get_target_document_type_display }}</span></div>
+            <div><span class="text-muted block">Min Classification</span><span>{{ policy.get_min_classification_display }}</span></div>
+            <div><span class="text-muted block">Department Scope</span><span>{% if policy.department %}{{ policy.department.name }}{% else %}All Departments{% endif %}</span></div>
+            <div><span class="text-muted block">Target Folder Ref</span><span>{% if policy.target_folder %}{{ policy.target_folder.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Retention Schedule</span><span>{% if policy.retention_schedule %}<a href="{% url 'documents:retention_schedule_detail' policy.retention_schedule.pk %}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ policy.retention_schedule.code }}</a>{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Target Volume</span><span>{% if policy.target_volume %}{{ policy.target_volume.name }} ({{ policy.target_volume.get_tier_display }}){% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Workflow Definition</span><span>{% if policy.workflow_definition %}{{ policy.workflow_definition.name }}{% else %}—{% endif %}</span></div>
+            <div><span class="text-muted block">Owner</span><span>{% if policy.owner %}{{ policy.owner.get_full_name|default:policy.owner.username }}{% else %}—{% endif %}</span></div>
+            {% if policy.description %}
+            <div class="sm:col-span-2"><span class="text-muted block">Description</span><span>{{ policy.description }}</span></div>
+            {% endif %}
+            {% if policy.notes %}
+            <div class="sm:col-span-2"><span class="text-muted block">Notes</span><span>{{ policy.notes }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Preservation Defaults</h2>
+        </div>
+        <div class="card-body space-y-3 text-sm">
+            <div class="flex items-center justify-between"><span class="text-muted">Target Format</span><span>{{ policy.get_default_target_format_display }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Package Format</span><span>{{ policy.get_default_package_format_display }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">WORM Mode</span><span class="badge {{ policy.worm_mode_badge }}">{{ policy.get_default_worm_mode_display }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">WORM Retention</span><span>{{ policy.default_worm_retention_years }} years</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Rehydration Tier</span><span>{{ policy.get_default_rehydration_tier_display }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Anti-Thrash Cooldown</span><span>{{ policy.cooldown_days }} days</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Fixity Cadence</span><span>Every {{ policy.fixity_check_interval_days }} days</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Auto-Normalize Flag</span><span class="badge {% if policy.auto_normalize_on_archive %}badge-green{% else %}badge-slate{% endif %}">{{ policy.auto_normalize_on_archive|yesno:"Enabled,Disabled" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Auto-Anchor Flag</span><span class="badge {% if policy.auto_anchor_on_archive %}badge-green{% else %}badge-slate{% endif %}">{{ policy.auto_anchor_on_archive|yesno:"Enabled,Disabled" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Requires Approval</span><span class="badge {% if policy.requires_approval %}badge-amber{% else %}badge-slate{% endif %}">{{ policy.requires_approval|yesno:"Yes,No" }}</span></div>
+            <div class="flex items-center justify-between"><span class="text-muted">Priority</span><span>{{ policy.priority }}</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Linked Archival Packages</h2>
+            <a href="{% url 'documents:archival_package_list' %}?policy={{ policy.pk }}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for pkg in packages %}
+            <a href="{% url 'documents:archival_package_detail' pkg.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ pkg.number }} — {{ pkg.title }}</span>
+                <span class="badge {{ pkg.oais_status_badge }}">{{ pkg.get_oais_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No archival packages reference this policy yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Format Migrations</h2>
+            <a href="{% url 'documents:format_migration_job_list' %}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">View all</a>
+        </div>
+        <div class="card-body text-sm space-y-2">
+            {% for job in migration_jobs %}
+            <a href="{% url 'documents:format_migration_job_detail' job.pk %}" class="flex items-center justify-between hover:underline">
+                <span class="truncate">{{ job.number }} — {{ job.document.title }}</span>
+                <span class="badge {{ job.job_status_badge }}">{{ job.get_job_status_display }}</span>
+            </a>
+            {% empty %}
+            <p class="text-muted">No format migration jobs reference this policy yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
