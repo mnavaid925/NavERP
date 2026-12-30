@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Digital Preservation &amp; Archival Packages — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:archival_dashboard' %}">Archival &amp; Preservation</a>
+            <span>/</span>
+            <span>Packages</span>
+        </div>
+        <h1 class="page-title">Digital Preservation &amp; Archival Packages</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:archival_worm_vault' %}" class="btn btn-outline">
+            <i data-lucide="shield-check"></i>
+            <span>WORM Vault</span>
+        </a>
+        <a href="{% url 'documents:archival_search' %}" class="btn btn-outline">
+            <i data-lucide="search"></i>
+            <span>Archive Search</span>
+        </a>
+        <a href="{% url 'documents:archival_package_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Package</span>
+        </a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="archive"></i></div>
+        <div>
+            <div class="stat-value">{{ total_count }}</div>
+            <div class="stat-label">Total Packages</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ preserved_count }}</div>
+            <div class="stat-label">Preserved AIPs</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="lock"></i></div>
+        <div>
+            <div class="stat-value">{{ worm_locked_count }}</div>
+            <div class="stat-label">WORM Locked</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alert-octagon"></i></div>
+        <div>
+            <div class="stat-value">{{ fixity_mismatch_count }}</div>
+            <div class="stat-label">Fixity Mismatches</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="file-warning"></i></div>
+        <div>
+            <div class="stat-value">{{ obsolete_risk_count }}</div>
+            <div class="stat-label">High / Obsolete Risk</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DAIP-, title, DOC-, PUID..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_package_type">Type</label>
+                <select id="id_package_type" name="package_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in package_type_choices %}
+                    <option value="{{ val }}" {% if package_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_oais_status">OAIS Status</label>
+                <select id="id_oais_status" name="oais_status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in oais_status_choices %}
+                    <option value="{{ val }}" {% if oais_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_fixity_status">Fixity</label>
+                <select id="id_fixity_status" name="fixity_status" class="form-select w-full">
+                    <option value="">All Fixity States</option>
+                    {% for val, label in fixity_status_choices %}
+                    <option value="{{ val }}" {% if fixity_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_worm_mode">WORM Mode</label>
+                <select id="id_worm_mode" name="worm_mode" class="form-select w-full">
+                    <option value="">All Modes</option>
+                    {% for val, label in worm_mode_choices %}
+                    <option value="{{ val }}" {% if worm_mode == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_format_risk">Format Risk</label>
+                <select id="id_format_risk" name="format_risk" class="form-select w-full">
+                    <option value="">All Risks</option>
+                    {% for val, label in format_risk_choices %}
+                    <option value="{{ val }}" {% if format_risk == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_volume">Volume</label>
+                <select id="id_volume" name="volume" class="form-select w-full">
+                    <option value="">All Volumes</option>
+                    {% for vol in volumes %}
+                    <option value="{{ vol.pk }}" {% if volume == vol.pk|stringformat:"d" %}selected{% endif %}>{{ vol.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_policy">Policy</label>
+                <select id="id_policy" name="policy" class="form-select w-full">
+                    <option value="">All Policies</option>
+                    {% for pol in policies %}
+                    <option value="{{ pol.pk }}" {% if policy == pol.pk|stringformat:"d" %}selected{% endif %}>{{ pol.code }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2 sm:col-span-2 lg:col-span-4 justify-end">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:archival_package_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if packages %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Package / Document</th>
+                        <th>Type</th>
+                        <th>OAIS Status</th>
+                        <th>Fixity</th>
+                        <th>WORM / Lock</th>
+                        <th>Risk / Size</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in packages %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.number }}</td>
+                        <td>
+                            <a href="{% url 'documents:archival_package_detail' item.pk %}" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ item.title }}</a>
+                            <div class="text-xs text-muted">{{ item.document.number }}{% if item.version %} v{{ item.version.version_label }}{% endif %}{% if item.pronom_puid %} · {{ item.pronom_puid }}{% endif %}</div>
+                        </td>
+                        <td><span class="badge {{ item.package_type_badge }}">{{ item.package_type|upper }}</span></td>
+                        <td><span class="badge {{ item.oais_status_badge }}">{{ item.get_oais_status_display }}</span></td>
+                        <td><span class="badge {{ item.fixity_status_badge }}">{{ item.get_fixity_status_display }}</span></td>
+                        <td>
+                            <span class="badge {{ item.worm_mode_badge }}">{{ item.get_worm_mode_display }}</span>
+                            <div class="text-xs text-muted mt-0.5">{{ item.get_vault_lock_state_display }}</div>
+                        </td>
+                        <td>
+                            <span class="badge {{ item.format_risk_badge }}">{{ item.get_format_risk_level_display }}</span>
+                            <div class="text-xs text-muted mt-0.5">{{ item.display_size }}</div>
+                        </td>
+                        <td>
+                            <div class="table-actions justify-end">
+                                <a href="{% url 'documents:archival_package_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
+                                    <i data-lucide="eye"></i>
+                                </a>
+                                <a href="{% url 'documents:archival_package_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
+                                    <i data-lucide="pencil"></i>
+                                </a>
+                                {% if not item.is_compliance_locked %}
+                                <form method="post" action="{% url 'documents:archival_package_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete archival package {{ item.number }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                        <i data-lucide="trash-2"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="pagination p-4">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&package_type={{ package_type|urlencode }}&oais_status={{ oais_status|urlencode }}&fixity_status={{ fixity_status|urlencode }}&worm_mode={{ worm_mode|urlencode }}&format_risk={{ format_risk|urlencode }}&volume={{ volume|urlencode }}&policy={{ policy|urlencode }}" class="btn btn-outline btn-sm">Previous</a>
+            {% endif %}
+            <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&package_type={{ package_type|urlencode }}&oais_status={{ oais_status|urlencode }}&fixity_status={{ fixity_status|urlencode }}&worm_mode={{ worm_mode|urlencode }}&format_risk={{ format_risk|urlencode }}&volume={{ volume|urlencode }}&policy={{ policy|urlencode }}" class="btn btn-outline btn-sm">Next</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="empty-state">
+            <i data-lucide="archive"></i>
+            <h3>No archival packages registered</h3>
+            <p>Create an OAIS SIP, AIP, or DIP package to track PREMIS metadata, fixity checks, WORM locks, and integrity anchors.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
