@@ -200,7 +200,7 @@ def archival_package_detail(request, pk):
         tenant=request.tenant,
         document=pkg.document,
         is_active=True,
-    ).select_related("issued_by")
+    ).select_related("placed_by")
     has_holds = active_legal_holds.exists()
     is_admin = bool(request.user.is_superuser or getattr(request.user, "is_tenant_admin", False))
     can_advance_vault_lock = (
@@ -447,7 +447,7 @@ def archival_package_export_manifest(request, pk):
         "package_type": pkg.package_type,
         "package_format": pkg.package_format,
         "oais_status": pkg.oais_status,
-        "storage_volume": pkg.storage_volume.volume_code if pkg.storage_volume else None,
+        "storage_volume": pkg.storage_volume.code if pkg.storage_volume else None,
         "storage_location": pkg.storage_location,
         "archive_size_bytes": pkg.archive_size_bytes,
         "detected_mime_type": pkg.detected_mime_type,
