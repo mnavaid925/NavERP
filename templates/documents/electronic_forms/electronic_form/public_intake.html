@@ -1,0 +1,213 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ obj.title }}</title>
+    <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen py-10 px-4">
+<main class="max-w-2xl mx-auto">
+    <div class="card" style="border-top: 4px solid {{ obj.accent_color }};">
+        <div class="card-header">
+            <div>
+                <h1 class="text-xl font-semibold">{{ obj.title }}</h1>
+                {% if obj.description %}<p class="text-sm text-muted mt-1">{{ obj.description }}</p>{% endif %}
+            </div>
+        </div>
+        <div class="card-body">
+            {% if window_closed %}
+            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This form is currently outside its scheduled intake window.
+            </div>
+            {% elif cap_reached %}
+            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This form has reached its maximum submission limit.
+            </div>
+            {% elif rate_limited %}
+            <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+                Too many submissions were received from this address in the past hour. Please try again later.
+            </div>
+            {% elif passcode_required %}
+            <form method="post" class="space-y-4">
+                {% csrf_token %}
+                <input type="hidden" name="_gate" value="passcode">
+                <p class="text-sm text-muted">Enter the form passcode to continue.</p>
+                {% if passcode_error %}<div class="form-error">{{ passcode_error }}</div>{% endif %}
+                <div class="form-group">
+                    <label class="form-label" for="id_passcode">Passcode</label>
+                    <input type="password" id="id_passcode" name="passcode" required autocomplete="off" class="form-input w-full">
+                </div>
+                <button type="submit" class="btn btn-primary">Unlock Form</button>
+            </form>
+            {% elif submitted_ok %}
+            <div class="space-y-4">
+                <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-4 text-sm text-green-900">
+                    <div class="font-semibold text-base">{{ theme_config.confirmation_title|default:"Thank you — submission received" }}</div>
+                    <p class="mt-1">{{ theme_config.confirmation_message|default:"Your response has been recorded." }}</p>
+                    {% if submission_ref %}<div class="mt-2 font-mono text-xs">Reference: {{ submission_ref }}</div>{% endif %}
+                </div>
+                {% if resume_token_once %}
+                <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <strong>Draft Resume Token (shown once — save now):</strong>
+                    <div class="mt-1 font-mono text-xs break-all select-all">{{ resume_token_once }}</div>
+                    <p class="text-xs mt-1">Use this link later: <code>{% url 'documents:electronic_form_submission_resume' resume_token_once %}</code></p>
+                </div>
+                {% endif %}
+            </div>
+            {% else %}
+            {% if validation_errors %}
+            <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+                <div class="font-semibold mb-1">Please fix the following issues:</div>
+                <ul class="list-disc pl-5 space-y-0.5">
+                    {% for err in validation_errors %}
+                    <li>{{ err.message }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            <form method="post" enctype="multipart/form-data" class="space-y-4" id="ef-intake-form">
+                {% csrf_token %}
+                <input type="hidden" name="started_at" value="{{ started_at_iso }}">
+                <input type="hidden" name="last_field_interacted" id="id_last_field_interacted" value="">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="id_submitter_name">Your Name</label>
+                        <input type="text" id="id_submitter_name" name="submitter_name" class="form-input w-full" maxlength="150">
+                    </div>
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="id_submitter_email">Email Address</label>
+                        <input type="email" id="id_submitter_email" name="submitter_email" class="form-input w-full" maxlength="254">
+                    </div>
+                </div>
+
+                {% for field in fields %}
+                {% if field.type == 'heading' %}
+                <h2 class="text-base font-semibold pt-2 border-b border-slate-200 pb-1">{{ field.label }}</h2>
+                {% elif field.type == 'calculated' %}
+                <div class="text-xs text-muted">{{ field.label }} is computed automatically on submission.</div>
+                {% elif field.type == 'long_text' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" placeholder="{{ field.placeholder }}" class="form-textarea w-full" data-fkey="{{ field.key }}"></textarea>
+                    {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
+                </div>
+                {% elif field.type == 'select' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <select id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-select w-full" data-fkey="{{ field.key }}">
+                        <option value="">Select...</option>
+                        {% for opt in field.options %}
+                        <option value="{{ opt }}">{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% elif field.type == 'multi_select' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <select id="id_f_{{ field.key }}" name="f_{{ field.key }}" multiple class="form-select w-full" data-fkey="{{ field.key }}">
+                        {% for opt in field.options %}
+                        <option value="{{ opt }}">{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% elif field.type == 'radio' %}
+                <fieldset class="form-group">
+                    <legend class="form-label">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</legend>
+                    <div class="flex flex-wrap gap-4 mt-1">
+                        {% for opt in field.options %}
+                        <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
+                            <input type="radio" name="f_{{ field.key }}" value="{{ opt }}" data-fkey="{{ field.key }}">
+                            <span>{{ opt }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                {% elif field.type == 'checkbox' or field.type == 'consent_check' %}
+                <div class="form-group">
+                    <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="id_f_{{ field.key }}">
+                        <input type="checkbox" id="id_f_{{ field.key }}" name="f_{{ field.key }}" data-fkey="{{ field.key }}">
+                        <span>{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</span>
+                    </label>
+                </div>
+                {% elif field.type == 'file_upload' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="file" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                </div>
+                {% elif field.type == 'hidden' %}
+                <input type="hidden" name="f_{{ field.key }}" value="">
+                {% elif field.type == 'repeating_group' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }} (JSON array){% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" class="form-textarea w-full font-mono text-xs" data-fkey="{{ field.key }}"></textarea>
+                </div>
+                {% elif field.type == 'number' or field.type == 'decimal' or field.type == 'rating' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="number" step="{% if field.type == 'decimal' %}0.01{% else %}1{% endif %}" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                </div>
+                {% elif field.type == 'email' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="email" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                </div>
+                {% elif field.type == 'date' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="date" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                </div>
+                {% elif field.type == 'datetime' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="datetime-local" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                </div>
+                {% elif field.type == 'signature_pad' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }} (Typed Signature){% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" placeholder="Type full legal name" class="form-input w-full" data-fkey="{{ field.key }}">
+                </div>
+                {% else %}
+                <div class="form-group">
+                    <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" placeholder="{{ field.placeholder }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                    {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
+                </div>
+                {% endif %}
+                {% endfor %}
+
+                {% if obj.consent_required %}
+                <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <label class="inline-flex items-start gap-2 text-sm cursor-pointer" for="id_consent_captured">
+                        <input type="checkbox" id="id_consent_captured" name="consent_captured" required>
+                        <span>I consent to the processing of this submission{% if obj.consent_purpose %} for <strong>{{ obj.consent_purpose.name }}</strong>{% endif %}.</span>
+                    </label>
+                </div>
+                {% endif %}
+
+                <div class="flex flex-wrap gap-3 pt-2">
+                    <button type="submit" name="save_action" value="submit" class="btn btn-primary">{{ theme_config.submit_button_label|default:"Submit Form" }}</button>
+                    {% if obj.allow_save_and_resume %}
+                    <button type="submit" name="save_action" value="save_draft" class="btn btn-outline">Save Draft &amp; Resume Later</button>
+                    {% endif %}
+                </div>
+            </form>
+
+            <script>
+            (function () {
+                const lastInput = document.getElementById("id_last_field_interacted");
+                document.querySelectorAll("[data-fkey]").forEach((el) => {
+                    el.addEventListener("focus", () => { if (lastInput) lastInput.value = el.getAttribute("data-fkey") || ""; });
+                    el.addEventListener("change", () => { if (lastInput) lastInput.value = el.getAttribute("data-fkey") || ""; });
+                });
+            })();
+            </script>
+            {% endif %}
+        </div>
+    </div>
+</main>
+</body>
+</html>
