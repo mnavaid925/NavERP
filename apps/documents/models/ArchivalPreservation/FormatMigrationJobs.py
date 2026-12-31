@@ -180,6 +180,9 @@ class FormatMigrationJob(TenantNumbered):
             models.Index(fields=["tenant", "archival_package"], name="doc_dmig_tnt_pkg_idx"),
             models.Index(fields=["tenant", "validation_status"], name="doc_dmig_tnt_val_idx"),
             models.Index(fields=["tenant", "document"], name="doc_dmig_tnt_doc_idx"),
+            models.Index(fields=["tenant", "-created_at"], name="doc_dmig_tnt_at_idx"),
+            models.Index(fields=["tenant", "archival_package", "-created_at"], name="doc_dmig_tnt_pkg_at_idx"),
+            models.Index(fields=["tenant", "policy", "-created_at"], name="doc_dmig_tnt_pol_at_idx"),
         ]
 
     def __str__(self):
