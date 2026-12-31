@@ -11,27 +11,20 @@ from apps.core.utils import write_audit_log
 from apps.documents.forms.ArchivalPreservation.FormatMigrationJobs import FormatMigrationJobForm
 from apps.documents.models.ArchivalPreservation.ArchivalPackages import ArchivalPackage
 from apps.documents.models.ArchivalPreservation.FormatMigrationJobs import FormatMigrationJob
-from apps.documents.models.AuditReporting.DocumentAuditTrails import DocumentAuditTrail
 from apps.documents.views._common import documents_object, documents_scope, paginate_queryset
+from apps.documents.views.ArchivalPreservation._audit import record_archival_audit
 
 
 def _record_migration_audit(request, job, action_type, details=None, is_success=True, failure_reason=""):
-    doc = job.document
-    user = request.user if request.user.is_authenticated else None
-    DocumentAuditTrail.objects.create(
+    return record_archival_audit(
+        request,
         tenant=request.tenant,
-        document=doc,
+        document=job.document,
         version=job.target_version or job.source_version,
-        document_number_snapshot=doc.number,
-        document_title_snapshot=doc.title,
-        actor=user,
-        actor_email_snapshot=(user.email if user else "") or "",
         action_type=action_type,
+        details=details,
         is_success=is_success,
-        failure_reason=failure_reason[:100],
-        ip_address=request.META.get("REMOTE_ADDR") or None,
-        user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:500],
-        details_json=details or {},
+        failure_reason=failure_reason,
     )
 
 
