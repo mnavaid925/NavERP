@@ -95,4 +95,13 @@ class ArchivalPackageForm(TenantUniqueMixin, TenantModelForm):
             self.add_error("version", "Selected version does not belong to the chosen document.")
         if doc is not None and rec is not None and rec.document_id != doc.pk:
             self.add_error("record_declaration", "Selected record declaration does not belong to the chosen document.")
+        if (
+            not self.instance.pk
+            and cleaned.get("worm_mode") == "compliance"
+            and cleaned.get("checksum_algorithm") == "md5_legacy"
+        ):
+            self.add_error(
+                "checksum_algorithm",
+                "MD5 (Legacy Only) cannot be used for new compliance WORM packages. Select SHA-256, SHA-512, or SHA3-256.",
+            )
         return cleaned
