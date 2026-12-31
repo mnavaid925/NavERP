@@ -50,7 +50,7 @@ class ElectronicFormSubmissionForm(TenantUniqueMixin, TenantModelForm):
         super().__init__(*args, **kwargs)
         tenant = getattr(self, "tenant", None)
         self.fields["form"].queryset = ElectronicForm.objects.filter(tenant=tenant).order_by("title")
-        self.fields["submitter_party"].queryset = Party.objects.filter(tenant=tenant).order_by("display_name")
+        self.fields["submitter_party"].queryset = Party.objects.filter(tenant=tenant).order_by("name")
         self.fields["kiosk_device"].queryset = MobileDevice.objects.filter(tenant=tenant).order_by("device_name")
 
         for fname, field in self.fields.items():
