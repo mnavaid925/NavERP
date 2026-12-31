@@ -695,6 +695,11 @@ class ArchivalPackageAdmin(admin.ModelAdmin):
         "updated_at",
     )
 
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
+
 
 @admin.register(FormatMigrationJob)
 class FormatMigrationJobAdmin(admin.ModelAdmin):
