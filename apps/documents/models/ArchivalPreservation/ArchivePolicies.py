@@ -7,7 +7,9 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from apps.documents.models._base import TenantNumbered
+from apps.documents.models.ApprovalWorkflow.DocumentApprovalWorkflows import DocumentApprovalWorkflow
 from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentLegalHold
+from apps.documents.models.RecordsManagement.RecordDeclarations import RecordDeclaration
 from apps.documents.models.VersionControl.Documents import Document
 
 
@@ -265,17 +267,15 @@ class ArchivePolicy(TenantNumbered):
             self.code = self.code.strip().upper()
         super().save(*args, **kwargs)
 
-    def get_eligible_documents(self):
+    def get_eligible_documents(self, include_preview_data=True):
         """Return non-archived tenant Documents matching this policy's dry-run eligibility criteria.
 
         Note: Document has no direct folder foreign key in apps/documents, so target_folder
         acts as an archival destination/reference metadata link and does not restrict preview rows.
         """
-        qs = (
-            Document.objects.filter(tenant_id=self.tenant_id)
-            .exclude(status="archived")
-            .select_related("owner", "department")
-        )
+        qs = Document.objects.filter(tenant_id=self.tenant_id).exclude(status="archived")
+        if include_preview_data:
+            qs = qs.select_related("owner", "department")
         if self.target_document_type and self.target_document_type != "all":
             qs = qs.filter(document_type=self.target_document_type)
         if self.department_id:
@@ -302,17 +302,29 @@ class ArchivePolicy(TenantNumbered):
         elif self.trigger_type == "event_superseded":
             qs = qs.filter(status="superseded")
         elif self.trigger_type == "event_cutoff":
-            qs = qs.filter(record_declarations__record_status__in=["cutoff", "pending_disposition"])
+            cutoff_exists = RecordDeclaration.objects.filter(
+                tenant_id=self.tenant_id,
+                document_id=OuterRef("pk"),
+                record_status__in=["cutoff", "pending_disposition"],
+            )
+            qs = qs.filter(Exists(cutoff_exists))
         elif self.trigger_type == "event_workflow_completed":
-            qs = qs.filter(approval_workflows__status="approved")
+            approved_exists = DocumentApprovalWorkflow.objects.filter(
+                tenant_id=self.tenant_id,
+                document_id=OuterRef("pk"),
+                status="approved",
+            )
+            qs = qs.filter(Exists(approved_exists))
         elif self.trigger_type == "event_contract_closed":
             qs = qs.filter(document_type="contract", status__in=["superseded", "deprecated"])
         else:
             return qs.none()
 
-        hold_exists = DocumentLegalHold.objects.filter(
-            tenant_id=self.tenant_id,
-            document=OuterRef("pk"),
-            is_active=True,
-        )
-        return qs.annotate(has_active_hold=Exists(hold_exists)).distinct().order_by("updated_at", "pk")
+        if include_preview_data:
+            hold_exists = DocumentLegalHold.objects.filter(
+                tenant_id=self.tenant_id,
+                document_id=OuterRef("pk"),
+                is_active=True,
+            )
+            qs = qs.annotate(has_active_hold=Exists(hold_exists)).order_by("updated_at", "pk")
+        return qs
