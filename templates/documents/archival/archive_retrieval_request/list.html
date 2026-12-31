@@ -148,6 +148,10 @@
                             <span class="badge badge-green">Active</span>
                             {% elif item.revoked_at %}
                             <span class="badge badge-red">Revoked</span>
+                            {% elif item.is_grant_active and item.is_grant_expired %}
+                            <span class="badge badge-muted">Expired</span>
+                            {% elif item.is_grant_active and item.is_grant_exhausted %}
+                            <span class="badge badge-amber">Exhausted</span>
                             {% else %}
                             <span class="badge badge-muted">None</span>
                             {% endif %}
@@ -164,7 +168,7 @@
                                 </a>
                                 <form method="post" action="{% url 'documents:archive_retrieval_request_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete retrieval request {{ item.number|escapejs }}?');">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                    <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete">
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
