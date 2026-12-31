@@ -39,7 +39,7 @@
     <p class="mb-2">The underlying document {{ req.document.number }} is under an active legal hold. Review carefully before approving rehydration or granting external access.</p>
     <ul class="list-disc list-inside text-xs space-y-0.5">
         {% for hold in active_legal_holds %}
-        <li>{{ hold.number }} — {{ hold.matter_name|default:hold.title|default:"Active Hold" }}{% if hold.placed_by %} (placed by {{ hold.placed_by.get_full_name|default:hold.placed_by.username }}){% endif %}</li>
+        <li>{{ hold.number }} — {{ hold.matter_name|default:"Active Hold" }}{% if hold.placed_by %} (placed by {{ hold.placed_by.get_full_name|default:hold.placed_by.username }}){% endif %}</li>
         {% endfor %}
     </ul>
 </div>
