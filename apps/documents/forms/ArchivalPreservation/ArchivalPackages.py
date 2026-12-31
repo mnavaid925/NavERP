@@ -39,8 +39,6 @@ class ArchivalPackageForm(TenantUniqueMixin, TenantModelForm):
             "expected_checksum",
             "worm_mode",
             "worm_retain_until",
-            "anchor_method",
-            "anchor_reference",
             "expires_at",
             "notes",
         ]
@@ -52,7 +50,6 @@ class ArchivalPackageForm(TenantUniqueMixin, TenantModelForm):
             "pronom_puid": forms.TextInput(attrs={"class": "form-input w-full", "placeholder": "fmt/477"}),
             "expected_checksum": forms.TextInput(attrs={"class": "form-input w-full font-mono text-xs"}),
             "worm_retain_until": forms.DateInput(attrs={"class": "form-input w-full", "type": "date"}),
-            "anchor_reference": forms.TextInput(attrs={"class": "form-input w-full"}),
             "expires_at": forms.DateInput(attrs={"class": "form-input w-full", "type": "date"}),
             "notes": forms.Textarea(attrs={"class": "form-textarea w-full", "rows": 2}),
         }
