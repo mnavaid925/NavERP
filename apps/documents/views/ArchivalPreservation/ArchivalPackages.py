@@ -2,7 +2,7 @@ import json
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
@@ -228,12 +228,18 @@ def archival_package_detail(request, pk):
 
 @login_required
 def archival_package_edit(request, pk):
-    pkg = documents_object(request, ArchivalPackage, pk)
+    is_admin = bool(request.user.is_superuser or getattr(request.user, "is_tenant_admin", False))
     if request.method == "POST":
-        form = ArchivalPackageForm(request.POST, instance=pkg, tenant=request.tenant)
-        if form.is_valid():
-            try:
-                with transaction.atomic():
+        with transaction.atomic():
+            pkg = get_object_or_404(
+                ArchivalPackage.objects.select_for_update().filter(tenant=request.tenant),
+                pk=pk,
+            )
+            if not is_admin and (pkg.is_worm_locked or pkg.worm_mode in ("governance", "compliance")):
+                raise PermissionDenied("Only a tenant administrator can edit WORM-protected archival packages.")
+            form = ArchivalPackageForm(request.POST, instance=pkg, tenant=request.tenant)
+            if form.is_valid():
+                try:
                     pkg = form.save()
                     write_audit_log(
                         request.user,
@@ -242,12 +248,15 @@ def archival_package_edit(request, pk):
                         {"detail": f"Updated archival package {pkg.number}"},
                         tenant=request.tenant,
                     )
-            except ValidationError as exc:
-                messages.error(request, "; ".join(exc.messages))
-            else:
-                messages.success(request, f"Archival package {pkg.number} updated.")
-                return redirect("documents:archival_package_detail", pk=pkg.pk)
+                except ValidationError as exc:
+                    messages.error(request, "; ".join(exc.messages))
+                else:
+                    messages.success(request, f"Archival package {pkg.number} updated.")
+                    return redirect("documents:archival_package_detail", pk=pkg.pk)
     else:
+        pkg = documents_object(request, ArchivalPackage, pk)
+        if not is_admin and (pkg.is_worm_locked or pkg.worm_mode in ("governance", "compliance")):
+            raise PermissionDenied("Only a tenant administrator can edit WORM-protected archival packages.")
         form = ArchivalPackageForm(instance=pkg, tenant=request.tenant)
 
     return render(
@@ -260,11 +269,14 @@ def archival_package_edit(request, pk):
 @login_required
 @require_POST
 def archival_package_delete(request, pk):
+    is_admin = bool(request.user.is_superuser or getattr(request.user, "is_tenant_admin", False))
     with transaction.atomic():
         pkg = get_object_or_404(
             ArchivalPackage.objects.select_for_update().filter(tenant=request.tenant),
             pk=pk,
         )
+        if not is_admin and (pkg.is_worm_locked or pkg.worm_mode in ("governance", "compliance")):
+            raise PermissionDenied("Only a tenant administrator can delete WORM-protected archival packages.")
         if pkg.is_compliance_locked:
             messages.error(request, f"{pkg.number} is compliance-locked and cannot be deleted.")
             return redirect("documents:archival_package_detail", pk=pkg.pk)
