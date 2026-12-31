@@ -3667,6 +3667,20 @@ LIVE_LINKS = {
         "Preservation Health Dashboard": "documents:archival_dashboard",
     },
 
+    # 13.15 Electronic Forms & Data Capture — all links point to staff-reachable 200 views (L32).
+    # Token-gated public/kiosk intake & resume links are opened from form detail, never the sidebar.
+    # Binary PDF/DOCX rendering, Service Worker offline sync, outbound email/SMS dispatch, and
+    # scheduled SLA escalation daemons are NOT active (honest text/config metadata only).
+    "13.15": {
+        "Form Builder & Designer": "documents:electronic_form_list",
+        "Electronic Form Submission": "documents:electronic_form_submission_list",
+        "Form-Driven Document Generation": "documents:form_document_rule_list",
+        "Form Workflow & Approval": "documents:form_approval_inbox",
+        "Form Analytics & Reporting": "documents:electronic_form_analytics",
+        # Extra live leaf:
+        "Workflow Step Blueprints": "documents:form_workflow_step_list",
+    },
+
 
 
 
