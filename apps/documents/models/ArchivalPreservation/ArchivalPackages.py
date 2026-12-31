@@ -386,22 +386,98 @@ class ArchivalPackage(TenantNumbered):
             return f"{size / (1024 * 1024):.1f} MB"
         return f"{size / (1024 * 1024 * 1024):.2f} GB"
 
+    _COMPLIANCE_PROTECTED_FIELDS = frozenset({
+        "worm_mode",
+        "vault_lock_state",
+        "worm_retain_until",
+        "expected_checksum",
+        "checksum_algorithm",
+        "document",
+        "document_id",
+        "version",
+        "version_id",
+        "package_type",
+        "package_format",
+        "storage_volume",
+        "storage_volume_id",
+        "storage_location",
+        "archive_size_bytes",
+        "anchor_method",
+        "anchor_reference",
+        "oais_status",
+    })
+
     def _check_compliance_immutability(self, errors=None):
         if not self.pk:
             return errors or {}
-        orig = ArchivalPackage.objects.filter(pk=self.pk).first()
-        if not orig or not orig.is_compliance_locked:
+        orig = (
+            ArchivalPackage.objects.filter(pk=self.pk)
+            .values(
+                "tenant_id",
+                "worm_mode",
+                "vault_lock_state",
+                "worm_retain_until",
+                "expected_checksum",
+                "checksum_algorithm",
+                "document_id",
+                "version_id",
+                "package_type",
+                "package_format",
+                "storage_volume_id",
+                "storage_location",
+                "archive_size_bytes",
+                "anchor_method",
+                "anchor_reference",
+            )
+            .first()
+        )
+        if not orig:
             return errors or {}
         errs = errors if errors is not None else {}
+        if orig["document_id"] and self.document_id != orig["document_id"]:
+            orig_on_hold = DocumentLegalHold.objects.filter(
+                tenant_id=orig["tenant_id"],
+                document_id=orig["document_id"],
+                is_active=True,
+            ).exists()
+            if orig_on_hold:
+                errs["document"] = "Cannot change document while the original document is under an active legal hold."
+            elif self.migration_jobs.exists() or self.retrieval_requests.exists():
+                errs["document"] = "Cannot change document when linked format migration jobs or retrieval requests exist."
+        is_locked = orig["worm_mode"] == "compliance" and orig["vault_lock_state"] == "locked_immutable"
+        if not is_locked:
+            return errs
         if self.worm_mode != "compliance":
             errs["worm_mode"] = "Compliance-locked WORM packages cannot downgrade WORM mode."
         if self.vault_lock_state != "locked_immutable":
             errs["vault_lock_state"] = "Immutable vault lock cannot be unlocked."
-        if orig.worm_retain_until:
-            if not self.worm_retain_until or self.worm_retain_until < orig.worm_retain_until:
+        if orig["worm_retain_until"]:
+            if not self.worm_retain_until or self.worm_retain_until < orig["worm_retain_until"]:
                 errs["worm_retain_until"] = "Compliance-locked retention date cannot be shortened or cleared."
-        if orig.expected_checksum and self.expected_checksum != orig.expected_checksum:
+        if (self.expected_checksum or "") != (orig["expected_checksum"] or ""):
             errs["expected_checksum"] = "Expected checksum cannot be altered on a compliance-locked package."
+        if self.checksum_algorithm != orig["checksum_algorithm"]:
+            errs["checksum_algorithm"] = "Checksum algorithm cannot be altered on a compliance-locked package."
+        if self.document_id != orig["document_id"]:
+            errs.setdefault("document", "Document cannot be altered on a compliance-locked package.")
+        if self.version_id != orig["version_id"]:
+            errs["version"] = "Version cannot be altered on a compliance-locked package."
+        if self.package_type != orig["package_type"]:
+            errs["package_type"] = "Package type cannot be altered on a compliance-locked package."
+        if self.package_format != orig["package_format"]:
+            errs["package_format"] = "Package format cannot be altered on a compliance-locked package."
+        if self.storage_volume_id != orig["storage_volume_id"]:
+            errs["storage_volume"] = "Storage volume cannot be altered on a compliance-locked package."
+        if (self.storage_location or "") != (orig["storage_location"] or ""):
+            errs["storage_location"] = "Storage location cannot be altered on a compliance-locked package."
+        if self.archive_size_bytes != orig["archive_size_bytes"]:
+            errs["archive_size_bytes"] = "Archive size cannot be altered on a compliance-locked package."
+        if self.anchor_method != orig["anchor_method"]:
+            errs["anchor_method"] = "Anchor method cannot be altered on a compliance-locked package."
+        if (self.anchor_reference or "") != (orig["anchor_reference"] or ""):
+            errs["anchor_reference"] = "Anchor reference cannot be altered on a compliance-locked package."
+        if self.oais_status in ("expired", "destroyed"):
+            errs["oais_status"] = "Compliance-locked packages cannot be marked expired or destroyed."
         return errs
 
     def clean(self):
@@ -432,7 +508,9 @@ class ArchivalPackage(TenantNumbered):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        if self.pk:
+        update_fields = kwargs.get("update_fields")
+        check_protected = update_fields is None or bool(self._COMPLIANCE_PROTECTED_FIELDS.intersection(update_fields))
+        if self.pk and check_protected:
             lock_errors = self._check_compliance_immutability({})
             if lock_errors:
                 raise ValidationError(lock_errors)
@@ -576,6 +654,15 @@ class ArchivalPackage(TenantNumbered):
                 actor_name=actor_name,
             )
         elif self.vault_lock_state == "lock_in_progress":
+            if self.worm_mode == "compliance":
+                if not self.worm_retain_until or self.worm_retain_until < timezone.localdate():
+                    raise ValidationError(
+                        "Compliance vault lock requires a WORM retention date on or after today."
+                    )
+                if not (self.expected_checksum or "").strip():
+                    raise ValidationError(
+                        "Compliance vault lock requires a non-empty expected checksum before finalizing."
+                    )
             self.vault_lock_state = "locked_immutable"
             self.vault_locked_at = timezone.now()
             self.vault_locked_by = user
