@@ -1,3 +1,5 @@
+import json
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -46,9 +48,7 @@ def format_migration_job_list(request):
             "document",
             "source_version",
             "target_version",
-            "archival_package",
-            "requested_by",
-        ),
+        ).defer("validation_report_json"),
         request,
     )
 
@@ -88,7 +88,7 @@ def format_migration_job_list(request):
             filter=Q(job_status="completed_with_warnings") | Q(validation_status="passed_with_warnings"),
         ),
     )
-    page_obj = paginate_queryset(qs, request)
+    page_obj = paginate_queryset(qs, request, total_count=stats["total_count"] or 0)
 
     return render(
         request,
@@ -165,6 +165,11 @@ def format_migration_job_detail(request, pk):
         (_is_tenant_admin(request.user) or job.requested_by_id == request.user.id)
         and job.job_status in ("queued", "running")
     )
+    validation_report_pretty = (
+        json.dumps(job.validation_report_json, indent=2, sort_keys=True)
+        if job.validation_report_json
+        else ""
+    )
     return render(
         request,
         "documents/archival/format_migration_job/detail.html",
@@ -174,6 +179,7 @@ def format_migration_job_detail(request, pk):
             "can_cancel": can_cancel,
             "can_edit_delete": can_edit_delete,
             "validation_status_choices": FormatMigrationJob.VALIDATION_STATUS_CHOICES,
+            "validation_report_pretty": validation_report_pretty,
         },
     )
 
