@@ -86,6 +86,34 @@ def _extract_response_from_post(request, fields):
     return data
 
 
+def _attach_field_values(fields, values):
+    """Return copies of schema field dicts enriched with `value`, `values_list`, and `checked` for safe template rendering."""
+    val_map = values if isinstance(values, dict) else {}
+    enriched = []
+    for f in fields:
+        item = dict(f)
+        key = item.get("key")
+        raw = val_map.get(key, "") if key else ""
+        if item.get("type") == "multi_select":
+            item["values_list"] = [str(v) for v in raw] if isinstance(raw, (list, tuple)) else ([str(raw)] if raw else [])
+            item["value"] = ""
+            item["checked"] = False
+        elif item.get("type") in ("checkbox", "consent_check"):
+            item["checked"] = raw in (True, "true", "on", "1", "yes")
+            item["value"] = "1" if item["checked"] else ""
+            item["values_list"] = []
+        elif item.get("type") == "repeating_group":
+            item["value"] = json.dumps(raw) if isinstance(raw, list) else (str(raw) if raw else "")
+            item["checked"] = False
+            item["values_list"] = []
+        else:
+            item["value"] = "" if raw is None else str(raw)
+            item["checked"] = False
+            item["values_list"] = []
+        enriched.append(item)
+    return enriched
+
+
 def _find_uploaded_file(request, fields):
     for f in fields:
         if f.get("type") == "file_upload":
@@ -414,7 +442,7 @@ def electronic_form_preview(request, pk):
         "documents/electronic_forms/electronic_form/preview.html",
         {
             "obj": obj,
-            "fields": fields,
+            "fields": _attach_field_values(fields, submitted_values),
             "logic_rules": logic_rules,
             "theme_config": theme_config,
             "preview_result": preview_result,
@@ -724,7 +752,7 @@ def _handle_intake(request, obj, *, is_kiosk=False):
     )
     context = {
         "obj": obj,
-        "fields": fields,
+        "fields": _attach_field_values(fields, submitted_values),
         "logic_rules": logic_rules,
         "theme_config": theme_config,
         "passcode_required": passcode_required,
