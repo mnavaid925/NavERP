@@ -11,6 +11,7 @@ from apps.documents.models.ArchivalPreservation.ArchiveRetrievalRequests import 
 from apps.documents.models.ArchivalPreservation.FormatMigrationJobs import FormatMigrationJob
 from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentLegalHold
 from apps.documents.models.StorageRepository.StorageVolumes import StorageVolume
+from apps.documents.models.VersionControl.DocumentVersions import DocumentVersion
 from apps.documents.views._common import documents_scope, paginate_queryset, parse_int_param
 
 
@@ -34,7 +35,13 @@ def archival_worm_vault(request):
         is_active=True,
     )
     qs = documents_scope(
-        ArchivalPackage.objects.select_related("document", "storage_volume", "vault_locked_by", "policy"),
+        ArchivalPackage.objects.select_related("document", "storage_volume").defer(
+            "anchor_proof_json",
+            "premis_events_json",
+            "premis_agents_json",
+            "premis_rights_json",
+            "bag_manifest_json",
+        ),
         request,
     ).annotate(has_active_hold=Exists(hold_subquery))
 
@@ -60,13 +67,20 @@ def archival_worm_vault(request):
     if anchor_status in dict(ArchivalPackage.ANCHOR_STATUS_CHOICES):
         qs = qs.filter(anchor_status=anchor_status)
 
-    total_count = qs.count()
-    compliance_locked_count = qs.filter(worm_mode="compliance", vault_lock_state="locked_immutable").count()
-    lock_in_progress_count = qs.filter(vault_lock_state="lock_in_progress").count()
-    governance_count = qs.filter(worm_mode="governance").count()
-    anchored_count = qs.filter(anchor_status="anchored").count()
-    legal_hold_count = qs.filter(has_active_hold=True).count()
-    page_obj = paginate_queryset(qs.order_by("-is_worm_locked", "-created_at"), request)
+    stats = qs.aggregate(
+        total_count=Count("id"),
+        compliance_locked_count=Count("id", filter=Q(worm_mode="compliance", vault_lock_state="locked_immutable")),
+        lock_in_progress_count=Count("id", filter=Q(vault_lock_state="lock_in_progress")),
+        governance_count=Count("id", filter=Q(worm_mode="governance")),
+        anchored_count=Count("id", filter=Q(anchor_status="anchored")),
+        legal_hold_count=Count("id", filter=Q(has_active_hold=True)),
+    )
+    total_count = stats["total_count"] or 0
+    page_obj = paginate_queryset(
+        qs.order_by("-is_worm_locked", "-created_at"),
+        request,
+        total_count=total_count,
+    )
 
     return render(
         request,
@@ -75,11 +89,11 @@ def archival_worm_vault(request):
             "packages": page_obj.object_list,
             "page_obj": page_obj,
             "total_count": total_count,
-            "compliance_locked_count": compliance_locked_count,
-            "lock_in_progress_count": lock_in_progress_count,
-            "governance_count": governance_count,
-            "anchored_count": anchored_count,
-            "legal_hold_count": legal_hold_count,
+            "compliance_locked_count": stats["compliance_locked_count"] or 0,
+            "lock_in_progress_count": stats["lock_in_progress_count"] or 0,
+            "governance_count": stats["governance_count"] or 0,
+            "anchored_count": stats["anchored_count"] or 0,
+            "legal_hold_count": stats["legal_hold_count"] or 0,
             "vault_lock_state_choices": ArchivalPackage.VAULT_LOCK_STATE_CHOICES,
             "worm_mode_choices": ArchivalPackage.WORM_MODE_CHOICES,
             "anchor_status_choices": ArchivalPackage.ANCHOR_STATUS_CHOICES,
@@ -94,22 +108,35 @@ def archival_worm_vault(request):
 @login_required
 def archival_search(request):
     qs = documents_scope(
-        ArchivalPackage.objects.select_related("document", "version", "storage_volume", "policy"),
+        ArchivalPackage.objects.select_related("document", "storage_volume").defer(
+            "anchor_proof_json",
+            "premis_events_json",
+            "premis_agents_json",
+            "premis_rights_json",
+            "bag_manifest_json",
+        ),
         request,
     )
 
-    q = request.GET.get("q", "").strip()
+    q = request.GET.get("q", "").strip()[:120]
     if q:
-        qs = qs.filter(
+        q_filter = (
             Q(number__icontains=q)
             | Q(title__icontains=q)
             | Q(document__number__icontains=q)
             | Q(document__title__icontains=q)
             | Q(document__tags__icontains=q)
-            | Q(version__extracted_text__icontains=q)
             | Q(pronom_puid__icontains=q)
             | Q(detected_mime_type__icontains=q)
         )
+        if len(q) >= 2:
+            version_text_match = DocumentVersion.objects.filter(
+                tenant=request.tenant,
+                pk=OuterRef("version_id"),
+                extracted_text__icontains=q,
+            )
+            q_filter |= Exists(version_text_match)
+        qs = qs.filter(q_filter)
 
     pronom_puid = request.GET.get("pronom_puid", "").strip()
     if pronom_puid:
@@ -139,10 +166,10 @@ def archival_search(request):
     if policy_id is not None:
         qs = qs.filter(policy_id=policy_id)
 
-    total_results = qs.count()
     page_obj = paginate_queryset(qs, request)
-    volumes = StorageVolume.objects.filter(tenant=request.tenant).order_by("name")
-    policies = ArchivePolicy.objects.filter(tenant=request.tenant).order_by("code")
+    total_results = page_obj.paginator.count
+    volumes = StorageVolume.objects.filter(tenant=request.tenant).only("id", "name").order_by("name")
+    policies = ArchivePolicy.objects.filter(tenant=request.tenant).only("id", "code").order_by("code")
 
     return render(
         request,
@@ -190,6 +217,14 @@ def archival_dashboard(request):
         anchored_count=Count("id", filter=Q(anchor_status="anchored")),
         high_risk_count=Count("id", filter=Q(format_risk_level="high")),
         obsolete_count=Count("id", filter=Q(format_risk_level="obsolete")),
+        **{
+            f"risk_{val}": Count("id", filter=Q(format_risk_level=val))
+            for val, _ in ArchivalPackage.FORMAT_RISK_CHOICES
+        },
+        **{
+            f"oais_{val}": Count("id", filter=Q(oais_status=val))
+            for val, _ in ArchivalPackage.OAIS_STATUS_CHOICES
+        },
     )
     sized_count = pkg_stats["sized_package_count"] or 0
     total_size_display = _format_bytes(pkg_stats["total_size_sum"]) if sized_count > 0 else "—"
@@ -216,33 +251,35 @@ def archival_dashboard(request):
         ),
     )
 
-    risk_map = dict(pkg_qs.values_list("format_risk_level").annotate(c=Count("id")))
     risk_breakdown = [
         {
             "key": val,
             "label": label,
-            "count": risk_map.get(val, 0),
+            "count": pkg_stats[f"risk_{val}"] or 0,
             "badge": ArchivalPackage.FORMAT_RISK_CSS.get(val, "badge-slate"),
         }
         for val, label in ArchivalPackage.FORMAT_RISK_CHOICES
     ]
 
-    oais_map = dict(pkg_qs.values_list("oais_status").annotate(c=Count("id")))
     oais_breakdown = [
         {
             "key": val,
             "label": label,
-            "count": oais_map.get(val, 0),
+            "count": pkg_stats[f"oais_{val}"] or 0,
             "badge": ArchivalPackage.OAIS_STATUS_CSS.get(val, "badge-slate"),
         }
         for val, label in ArchivalPackage.OAIS_STATUS_CHOICES
     ]
 
     recent_packages = (
-        pkg_qs.select_related("document", "storage_volume").order_by("-created_at")[:6]
+        pkg_qs.select_related("document", "storage_volume")
+        .defer("anchor_proof_json", "premis_events_json", "premis_agents_json", "premis_rights_json", "bag_manifest_json")
+        .order_by("-created_at")[:6]
     )
     recent_retrievals = (
-        ret_qs.select_related("archival_package", "requested_by").order_by("-requested_at")[:6]
+        ret_qs.select_related("archival_package", "requested_by")
+        .defer("passcode_hash", "business_justification", "rejection_reason", "notes")
+        .order_by("-requested_at")[:6]
     )
 
     return render(
