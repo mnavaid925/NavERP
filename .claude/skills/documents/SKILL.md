@@ -8,7 +8,7 @@ description: Work on the Document Management System (DMS) module (Module 13 — 
 App path: `apps/documents`. Templates: `templates/documents/`. URL prefix: `/documents/`, `app_name = "documents"`.
 Mirrors `NavERP.md` "## 13. Document Management System (DMS)" (Sub-modules 13.1–13.20).
 
-**As-built: 13.1 Document Creation & Authoring + 13.2 Version Control & Revision Management + 13.3 Document Approval & Review Workflow + 13.4 Document Storage & Repository + 13.5 Metadata & Indexing + 13.6 Search & Discovery + 13.7 Document Security & Access Control + 13.8 Collaboration & Sharing + 13.9 Records Management & Compliance + 13.10 Audit Trail & Reporting.**
+**As-built: 13.1 Document Creation & Authoring + 13.2 Version Control & Revision Management + 13.3 Document Approval & Review Workflow + 13.4 Document Storage & Repository + 13.5 Metadata & Indexing + 13.6 Search & Discovery + 13.7 Document Security & Access Control + 13.8 Collaboration & Sharing + 13.9 Records Management & Compliance + 13.10 Audit Trail & Reporting + 13.11 Workflow Automation & BPM + 13.12 Integration & API Ecosystem + 13.13 Mobile Document Access + 13.14 Document Archival & Long-Term Preservation.**
 Build the next sub-module with `/next-module next` — see `apps/quality`/`apps/procurement` for reference package layout and the mandatory Module Creation Sequence.
 
 ---
@@ -26,6 +26,7 @@ Module 13 provides an enterprise document repository, authoring workspace, revis
 - **13.8 Collaboration & Sharing**: Link-based and targeted document sharing (`DocumentShare`), real-time co-author presence telemetry and cursor positions (`CoauthorSession`), workflow action item assignment and completion tracking (`DocumentTask`), granular audit feeds and targeted notification inbox (`DocumentActivity`), unified multi-tab collaboration cockpit (`collaboration_hub.html`), and secure public guest preview portal (`public_share_preview.html`).
 - **13.9 Records Management & Compliance**: Enterprise retention file plans with regulatory WORM and modifiable modes (`RetentionSchedule`), official record declarations with cutoff calculation and WORM immutability (`RecordDeclaration`), statutory litigation preservation holds with custodian tracking and acknowledgement (`DocumentLegalHold`), dual-control authorized destruction certificates with SHA-256 integrity hashing and spoliation guards (`DestructionCertificate`), 3-column Disposition Review Board (`board.html`), and Vital Records business continuity disaster recovery register (`vital_records_list.html`).
 - **13.10 Audit Trail & Reporting**: Append-only immutable compliance event ledger with cryptographic SHA-256 linear chain verification (`DocumentAuditTrail`), compliance reporting engine with preset/custom queries and export dispatching (`AuditReportDefinition`), User Behavior Analytics (UBA) anomaly detection, risk scoring (1-100), and triage workbench (`DocumentSecurityAlert`), defensible legal/regulatory evidence packages with cryptographic manifests (`ChainOfCustodyExport`), time-bound rate-limited public external auditor portal, printable Certificate of Authenticity, unified audit telemetry command center (`audit_dashboard.html`), and document lifecycle velocity cockpit (`lifecycle_dashboard.html`).
+- **13.14 Document Archival & Long-Term Preservation**: Automated/manual archival trigger policies with dry-run eligibility preview (`ArchivePolicy`), OAIS SIP/AIP/DIP archival packages with BagIt/METS manifests, PREMIS metadata, honest local-file fixity verification, two-step WORM Vault Lock, and tamper-evident anchor proof metadata (`ArchivalPackage`), dual-copy PDF/A & open-format normalization jobs with bounded validation reports (`FormatMigrationJob`), cold-tier rehydration requests with SLA tiers, anti-thrash cooldowns, and rate-limited passcode-gated temporary metadata-only access grants (`ArchiveRetrievalRequest`), plus dedicated WORM Vault, segregated Archive Search, and Preservation Health Dashboard views.
 
 ---
 
@@ -416,6 +417,23 @@ Shared base in `models/_base.py`:
   - Links: `device` (FK `MobileDevice`, SET_NULL), `recipient` (FK User, PROTECT), `document` (FK `Document`, SET_NULL), `due_at`, `sent_at`, `read_at`.
   - Helpers: `status_badge`, `priority_badge`; unique `(tenant, number)`.
 
+### 13.14 ArchivalPreservation (`apps/documents/models/ArchivalPreservation/`)
+
+- **`ArchivePolicies.py`** — `ArchivePolicy` (`NUMBER_PREFIX = "DARC"`), extends `TenantNumbered`:
+  - Age/event/manual triggers (`trigger_type`, `age_threshold_days` 1..36500), scoping (`target_document_type`, `min_classification`, `department`, `target_folder` metadata ref), links (`retention_schedule`, `target_volume`, `workflow_definition`, `owner`), defaults (`default_target_format`, `default_package_format`, `default_worm_mode`, `default_worm_retention_years` 0..100, `default_rehydration_tier`, `cooldown_days` 0..3650, `fixity_check_interval_days` 1..3650).
+  - `get_eligible_documents(include_preview_data=True)` uses `Exists(...)` subqueries (no `.distinct()`), returns `qs.none()` (annotated `has_active_hold=False`) for `manual` or age triggers missing `age_threshold_days`.
+- **`ArchivalPackages.py`** — `ArchivalPackage` (`NUMBER_PREFIX = "DAIP"`), extends `TenantNumbered`:
+  - OAIS `package_type` (sip/aip/dip), `package_format` (bagit/mets_premis/zip_manifest/native_flat), `oais_status`, nullable `archive_size_bytes` (`NULL != 0`), PRONOM `pronom_puid`/`format_risk_level`, `checksum_algorithm`/`expected_checksum`/`last_computed_checksum`/`fixity_status`, WORM (`worm_mode`, `worm_retain_until`, `vault_lock_state`, `is_worm_locked`), anchor proof (`anchor_method`, `anchor_status`, `anchor_merkle_root`, `anchor_proof_json`), `premis_*_json`, `bag_manifest_json`, `audit_chain_hash_ref`.
+  - Links: `document`, `version`, `policy`, `storage_volume`, `original_folder`, `record_declaration`, `core.DataArchive`, `tenants.EncryptionKey` (metadata handle only), `archived_by`, `vault_locked_by`.
+  - Compliance-lock immutability (`_check_compliance_immutability`) freezes identity/integrity fields and blocks `expired`/`destroyed` and deletion; active legal hold blocks `expired`/`destroyed`, deletion, and `document` reassignment in both `clean()` and `save()`.
+  - `verify_fixity()` hashes actual local `DocumentVersion.file` bytes in 64 KiB chunks outside the row lock; never fakes `"valid"` when missing/unreadable.
+- **`FormatMigrationJobs.py`** — `FormatMigrationJob` (`NUMBER_PREFIX = "DMIG"`), extends `TenantNumbered`:
+  - Dual-copy retention (`source_version` != `target_version`, same `document`), `archival_package`, `policy`, `migration_type`, `job_status`, `target_format`, `conversion_engine`, `validation_status`, `validation_profile`, `validation_report_json` (capped at 64 KB / depth <= 10 in form), `premis_event_recorded`.
+- **`ArchiveRetrievalRequests.py`** — `ArchiveRetrievalRequest` (`NUMBER_PREFIX = "DRHY"`), extends `TenantNumbered`:
+  - `archival_package`, `document`, `request_type`, `retrieval_tier`, nullable `estimated_sla_hours` (finite, 0..<10000), `status`, `access_duration_hours` (1..720), `max_downloads` (1..100), `re_archive_due_at`, `cooldown_until`, `legal_hold_checked`, `recipient_party`, `core.RestoreRecord`.
+  - Scoped temporary metadata-only access grants: `access_token` (256-bit `secrets.token_urlsafe(32)`, independent retry loop raising `IntegrityError`), `passcode_hash` (salted PBKDF2, excluded from forms/admin), `USABLE_GRANT_STATUSES = ("approved", "rehydrating", "ready")`, `is_grant_usable`, `mark_ready()`, `issue_grant()`, `revoke_grant()`.
+- Shared additive edit: `DocumentAuditTrail.ACTION_TYPE_CHOICES` / `ACTION_TYPE_CSS` gains `archived`, `fixity_verified`, `fixity_mismatch`, `worm_locked`, `format_migrated`, `rehydration_requested`, `archive_access_granted`.
+
 
 
 
@@ -443,6 +461,15 @@ Registered under namespace `documents:`:
 - `/documents/versions/<pk>/edit/`: `document_version_edit`
 - `/documents/versions/<pk>/delete/`: `document_version_delete` (POST-only, `@tenant_admin_required`)
 - `/documents/versions/compare/`: `document_version_compare` (visual redline diff)
+
+### 13.14 Archival & Long-Term Preservation Routes
+- `/documents/archival/policies/`: `archive_policy_list`, `create/` (`@tenant_admin_required`), `<pk>/`, `<pk>/edit/` (`@tenant_admin_required`), `<pk>/delete/` (POST, `@tenant_admin_required`), `<pk>/preview/` (dry-run)
+- `/documents/archival/packages/`: `archival_package_list`, `create/`, `<pk>/`, `<pk>/edit/`, `<pk>/delete/` (POST), `<pk>/verify-fixity/` (POST), `<pk>/vault-lock/` (POST, `@tenant_admin_required`), `<pk>/anchor/` (POST, `@tenant_admin_required`), `<pk>/export-manifest/` (streaming JSON + audit)
+- `/documents/archival/migrations/`: `format_migration_job_list`, `create/`, `<pk>/`, `<pk>/edit/`, `<pk>/delete/` (POST), `<pk>/complete/` (POST), `<pk>/cancel/` (POST)
+- `/documents/archival/retrievals/`: `archive_retrieval_request_list`, `create/`, `grant/<str:token>/` (`archive_retrieval_request_grant_view`, public token+passcode, cache-backed 5-fail/15m 429 lockout, `no-store`/`no-referrer`), `<pk>/`, `<pk>/edit/`, `<pk>/delete/` (POST), `<pk>/approve/` (POST, `@tenant_admin_required`), `<pk>/reject/` (POST, `@tenant_admin_required`), `<pk>/mark-ready/` (POST, `@tenant_admin_required`), `<pk>/issue-grant/` (POST, `@tenant_admin_required`, pop-once `_drhy_grant_reveal`), `<pk>/revoke-grant/` (POST, `@tenant_admin_required`)
+- Cockpits: `/documents/archival/worm-vault/` (`archival_worm_vault`), `/documents/archival/search/` (`archival_search`), `/documents/archival/dashboard/` (`archival_dashboard`)
+- Templates: `templates/documents/archival/{archive_policy/{list,detail,form,preview},archival_package/{list,detail,form},format_migration_job/{list,detail,form},archive_retrieval_request/{list,detail,form,grant_view},worm_vault/list,search/list,dashboard/index}.html` (17 templates).
+- Seeder (`seed_documents`): guarded 13.14 block seeds 4 `ArchivePolicy`, 5 `ArchivalPackage`, 4 `FormatMigrationJob`, and 4 `ArchiveRetrievalRequest` rows per tenant idempotently via `full_clean()`.
 - `/documents/versions/<pk>/rollback/`: `document_version_rollback` (POST-only, atomic restoration)
 - `/documents/locks/`: `document_lock_list`
 - `/documents/locks/<pk>/`: `document_lock_detail`
@@ -843,6 +870,15 @@ LIVE_LINKS["13.13"] = {
     "Push Notifications & Alerts": "documents:mobile_notification_list",
     "Secure Mobile Container": "documents:mobile_device_list?managed_mode=corporate",
 }
+LIVE_LINKS["13.14"] = {
+    "Archive Policies & Automation": "documents:archive_policy_list",
+    "Format Migration & Normalization": "documents:format_migration_job_list",
+    "Digital Preservation Standards": "documents:archival_package_list",
+    "WORM Storage & Tamper-Proofing": "documents:archival_worm_vault",
+    "Retrieval & Rehydration": "documents:archive_retrieval_request_list",
+    "Archived Document Search": "documents:archival_search",
+    "Preservation Health Dashboard": "documents:archival_dashboard",
+}
 ```
 
 ---
@@ -890,3 +926,4 @@ LIVE_LINKS["13.13"] = {
 39. **Defensible Evidence Package Manifests**: `ChainOfCustodyExport.seal_package()` pre-allocates the package number before building the JSON manifest and hashing it with SHA-256, ensuring the package number is sealed in the cryptographic digest.
 40. **Public Guest Auditor Portal Hardening**: Access to `/documents/auditor-portal/<token>/` is gated by a 32-byte cryptographic token. Passcode verification enforces a 5-failure lockout threshold per session, checks revocation and expiration, and logs failed attempts to `DocumentAuditTrail`.
 41. **Administrative Authorization on Compliance Mutations**: `security_alert_triage`, `security_alert_scan`, `custody_export_revoke`, and `audit_trail_verify_chain` strictly require tenant administrator privileges (`@tenant_admin_required`). `audit_report_delete` is restricted to tenant admins or the report creator.
+42. **13.14 Archival & Preservation Guardrails**: Private audit helper `views/ArchivalPreservation/_audit.py` truncates `HTTP_USER_AGENT` to `[:255]` and uses a `_USE_REQUEST_USER` sentinel so explicit `actor_override=None` never attributes public `grant_view` events to a logged-in user. `ArchivalPackage.save()` enforces both compliance-lock immutability and active legal-hold blocks; `ArchivalPackageAdmin` removes bulk `delete_selected`. `grant_view` enforces cache-backed 5-failure/15m HTTP 429 lockout, `min_length=12` passcodes, `USABLE_GRANT_STATUSES`, atomic `download_count` increment, and `no-store`/`no-referrer`/`noindex`/`nosniff` headers. One-time credentials reveal only via `_drhy_grant_reveal` bound to `(pk, user_id, tenant_id)` set *after* `transaction.atomic()`. `StorageVolume` uses `tier` (no `is_read_only`) and `code` (not `volume_code`); `DocumentLegalHold` uses `placed_by` (not `issued_by`).
