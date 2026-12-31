@@ -5,30 +5,28 @@
 
 {% block content %}
 <style>.auth-card { max-width: 760px; }</style>
-<div class="max-w-3xl mx-auto py-6">
+<div class="py-2">
     {% if expired_or_revoked %}
-    <div class="card shadow-sm">
-        <div class="card-body p-8 text-center space-y-3">
-            <div class="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
-                <i data-lucide="shield-off" class="w-6 h-6"></i>
-            </div>
-            <h1 class="text-lg font-bold text-slate-900">Access Grant Unavailable</h1>
-            <p class="text-sm text-slate-600">{{ error_message }}</p>
+    <div class="p-6 text-center space-y-3">
+        <div class="w-12 h-12 rounded-full bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
+            <i data-lucide="shield-off" class="w-6 h-6"></i>
         </div>
+        <h1 class="text-lg font-semibold m-0 text-slate-900 dark:text-slate-100">Access Grant Unavailable</h1>
+        <p class="text-sm text-slate-600 dark:text-slate-300">{{ error_message }}</p>
     </div>
     {% elif not unlocked %}
-    <div class="max-w-md mx-auto card shadow-sm mt-8">
-        <div class="card-header bg-slate-50 border-b border-slate-200 text-center py-6">
-            <div class="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3">
+    <div class="max-w-md mx-auto">
+        <div class="border-b border-slate-200 dark:border-slate-700 text-center py-6 px-4">
+            <div class="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto mb-3">
                 <i data-lucide="lock" class="w-6 h-6"></i>
             </div>
-            <h1 class="text-lg font-bold text-slate-900">Temporary Archive Access</h1>
-            <p class="text-sm text-slate-500 mt-1">Enter the one-time passcode provided with this access link.</p>
+            <h1 class="text-lg font-semibold m-0 text-slate-900 dark:text-slate-100">Temporary Archive Access</h1>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Enter the one-time passcode provided with this access link.</p>
         </div>
-        <form method="post" class="card-body p-6 space-y-4">
+        <form method="post" class="p-6 space-y-4">
             {% csrf_token %}
             {% if error_message %}
-            <div class="p-3 bg-red-50 text-red-700 text-sm rounded border border-red-200">
+            <div class="p-3 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-sm rounded border border-red-200 dark:border-red-800">
                 {{ error_message }}
             </div>
             {% endif %}
@@ -41,15 +39,15 @@
                 <span>Unlock Archive Record</span>
             </button>
         </form>
-        <div class="card-footer bg-slate-50 text-center text-xs text-slate-500 py-3">
-            NavERP Scoped Archive Grant
+        <div class="border-t border-slate-200 dark:border-slate-700 px-6 py-3 bg-slate-50 dark:bg-slate-900/50 text-center text-xs text-slate-500 dark:text-slate-400">
+            NavERP Scoped Archive Grant · Metadata View Only
         </div>
     </div>
     {% else %}
-    <div class="card shadow-sm">
-        <div class="card-header">
+    <div>
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-4 mb-4 border-b border-slate-200 dark:border-slate-700">
             <div>
-                <h1 class="card-title">{{ package.number }} — {{ package.title }}</h1>
+                <h1 class="text-lg font-semibold m-0 text-slate-900 dark:text-slate-100">{{ package.number }} — {{ package.title }}</h1>
                 <div class="text-xs text-muted mt-1">Grant {{ req.number }} · Access {{ req.download_count }} of {{ req.max_downloads }}</div>
             </div>
             <div class="flex gap-2">
@@ -57,7 +55,10 @@
                 <span class="badge {{ package.fixity_status_badge }}">Fixity: {{ package.get_fixity_status_display }}</span>
             </div>
         </div>
-        <div class="card-body grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        <div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
+            <strong>Metadata Only:</strong> This temporary access grant displays archival package metadata and integrity proofs only. No binary file download or document content preview is served from this page.
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
             <div><span class="text-muted block">Document Reference</span><span class="font-mono">{{ req.document.number }}</span></div>
             <div><span class="text-muted block">Package Format</span><span>{{ package.get_package_format_display }}</span></div>
             <div><span class="text-muted block">Preservation Format</span><span>{{ package.get_preservation_format_display }}</span></div>
