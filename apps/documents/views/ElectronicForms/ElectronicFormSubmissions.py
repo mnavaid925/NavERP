@@ -45,6 +45,7 @@ from apps.documents.views._common import (
 from apps.documents.views.ElectronicForms._audit import record_form_audit
 from apps.documents.views.ElectronicForms.ElectronicForms import (
     _RESUME_REVEAL_KEY,
+    _attach_field_values,
     _extract_response_from_post,
     _find_uploaded_file,
 )
@@ -686,7 +687,7 @@ def electronic_form_submission_resume(request, token):
         {
             "obj": obj,
             "form_obj": form_obj,
-            "fields": fields,
+            "fields": _attach_field_values(fields, submitted_values),
             "logic_rules": logic_rules,
             "theme_config": theme_config,
             "submitted_values": submitted_values,
