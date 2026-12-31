@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Form Document Generation Rules — Electronic Forms — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:electronic_form_list' %}">Electronic Forms</a>
+            <span>/</span>
+            <span>Document Rules</span>
+        </div>
+        <h1 class="page-title">Form-Driven Document Generation</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:electronic_form_list' %}" class="btn btn-outline">All Forms</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:form_document_rule_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Rule</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
+    <strong>Safe Merge &amp; Format Notice:</strong> Rules populate <code>{{token}}</code> placeholders via safe regex replacement (HTML-escaped when outputting HTML — no template engine evaluation). Supported output formats are HTML, Markdown, plain text, and JSON snapshots (no binary PDF/DOCX renderer is installed).
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="file-output"></i></div>
+        <div><div class="stat-value">{{ stats.total|default:0 }}</div><div class="stat-label">Total Rules</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div><div class="stat-value">{{ stats.active|default:0 }}</div><div class="stat-label">Active</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="shield"></i></div>
+        <div><div class="stat-value">{{ stats.auto_record|default:0 }}</div><div class="stat-label">Auto Declare Record</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="git-branch"></i></div>
+        <div><div class="stat-value">{{ stats.auto_process|default:0 }}</div><div class="stat-label">Auto Launch BPM</div></div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Name, DFGN-..., form..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_form">Form</label>
+                <select id="id_form" name="form" class="form-select w-full">
+                    <option value="">All Forms</option>
+                    {% for f in forms_qs %}
+                    <option value="{{ f.pk }}" {% if form_param == f.pk|stringformat:"d" %}selected{% endif %}>{{ f.number }} — {{ f.title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_trigger_event">Trigger</label>
+                <select id="id_trigger_event" name="trigger_event" class="form-select w-full">
+                    <option value="">All Triggers</option>
+                    {% for val, label in trigger_choices %}
+                    <option value="{{ val }}" {% if trigger_event == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_output_mode">Output Mode</label>
+                <select id="id_output_mode" name="output_mode" class="form-select w-full">
+                    <option value="">All Modes</option>
+                    {% for val, label in output_mode_choices %}
+                    <option value="{{ val }}" {% if output_mode == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_output_format">Format</label>
+                <select id="id_output_format" name="output_format" class="form-select w-full">
+                    <option value="">All Formats</option>
+                    {% for val, label in output_format_choices %}
+                    <option value="{{ val }}" {% if output_format == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_is_active">Active</label>
+                <select id="id_is_active" name="is_active" class="form-select w-full">
+                    <option value="">All</option>
+                    <option value="active" {% if is_active == 'active' %}selected{% endif %}>Active</option>
+                    <option value="inactive" {% if is_active == 'inactive' %}selected{% endif %}>Inactive</option>
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:form_document_rule_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="font-semibold">Generation Rules ({{ total_count }})</span></div>
+    {% if rules %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Rule</th>
+                    <th>Form</th>
+                    <th>Trigger</th>
+                    <th>Mode</th>
+                    <th>Format</th>
+                    <th>Template</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in rules %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap"><a href="{% url 'documents:form_document_rule_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a></td>
+                    <td>
+                        <div class="font-medium text-sm">{{ item.name }}</div>
+                        <div class="text-xs text-muted">Priority {{ item.priority }}</div>
+                    </td>
+                    <td class="text-sm">{{ item.form.title }}</td>
+                    <td><span class="badge {{ item.trigger_event_badge }}">{{ item.get_trigger_event_display }}</span></td>
+                    <td><span class="badge {{ item.output_mode_badge }}">{{ item.get_output_mode_display }}</span></td>
+                    <td><span class="badge {{ item.output_format_badge }}">{{ item.get_output_format_display }}</span></td>
+                    <td class="text-xs">{% if item.template %}{{ item.template.number }}{% else %}Summary{% endif %}</td>
+                    <td>{% if item.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %}</td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:form_document_rule_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
+                            {% if user.is_superuser or user.is_tenant_admin %}
+                            <a href="{% url 'documents:form_document_rule_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
+                            <form method="post" action="{% url 'documents:form_document_rule_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete rule {{ item.number }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        <div class="flex gap-2">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&trigger_event={{ trigger_event|urlencode }}&output_mode={{ output_mode|urlencode }}&output_format={{ output_format|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Prev</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&trigger_event={{ trigger_event|urlencode }}&output_mode={{ output_mode|urlencode }}&output_format={{ output_format|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Next</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="file-output"></i>
+        <p>No document generation rules match the current filters.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
