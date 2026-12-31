@@ -1,0 +1,181 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kiosk — {{ obj.title }}</title>
+    <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex items-center justify-center p-6">
+<main class="w-full max-w-3xl">
+    <div class="card shadow-lg" style="border-top: 6px solid {{ obj.accent_color }};">
+        <div class="card-header">
+            <div>
+                <h1 class="text-2xl font-semibold">{{ obj.title }}</h1>
+                {% if kiosk_device_name %}<div class="text-xs text-muted mt-0.5">Kiosk Station: {{ kiosk_device_name }}</div>{% endif %}
+            </div>
+            <span class="badge badge-amber">Kiosk Mode</span>
+        </div>
+        <div class="card-body">
+            {% if obj.allow_offline_cache %}
+            <div class="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                Offline-cache flag is enabled on this form. Full Service Worker / IndexedDB background sync is not installed; keep network connectivity active during submission.
+            </div>
+            {% endif %}
+
+            {% if window_closed %}
+            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-4 text-base text-amber-900">
+                This kiosk station is currently closed.
+            </div>
+            {% elif cap_reached %}
+            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-4 text-base text-amber-900">
+                Maximum submission limit reached for this kiosk form.
+            </div>
+            {% elif rate_limited %}
+            <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-4 text-base text-red-900">
+                Submission rate limit reached. Please wait before submitting again.
+            </div>
+            {% elif passcode_required %}
+            <form method="post" class="space-y-4">
+                {% csrf_token %}
+                <input type="hidden" name="_gate" value="passcode">
+                <p class="text-base text-muted">Enter station passcode to unlock.</p>
+                {% if passcode_error %}<div class="form-error">{{ passcode_error }}</div>{% endif %}
+                <div class="form-group">
+                    <label class="form-label" for="id_kiosk_passcode">Passcode</label>
+                    <input type="password" id="id_kiosk_passcode" name="passcode" required autocomplete="off" class="form-input w-full text-lg">
+                </div>
+                <button type="submit" class="btn btn-primary">Unlock Kiosk</button>
+            </form>
+            {% elif submitted_ok %}
+            <div class="text-center py-8 space-y-4">
+                <div class="text-2xl font-semibold text-green-800">{{ theme_config.confirmation_title|default:"Thank You!" }}</div>
+                <p class="text-base text-muted">{{ theme_config.confirmation_message|default:"Your submission has been recorded." }}</p>
+                {% if submission_ref %}<div class="font-mono text-sm">Ref: {{ submission_ref }}</div>{% endif %}
+                <p class="text-xs text-muted">Resetting kiosk in <span id="ef-reset-countdown">{{ auto_reset_seconds }}</span>s...</p>
+                <a href="{{ request.path }}" class="btn btn-primary">Start Next Submission</a>
+            </div>
+            <script>
+            (function () {
+                let left = {{ auto_reset_seconds|default:15 }};
+                const el = document.getElementById("ef-reset-countdown");
+                const timer = setInterval(() => {
+                    left -= 1;
+                    if (el) el.textContent = String(Math.max(0, left));
+                    if (left <= 0) {
+                        clearInterval(timer);
+                        window.location.href = window.location.pathname;
+                    }
+                }, 1000);
+            })();
+            </script>
+            {% else %}
+            {% if validation_errors %}
+            <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+                <ul class="list-disc pl-5 space-y-0.5">
+                    {% for err in validation_errors %}
+                    <li>{{ err.message }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            <form method="post" enctype="multipart/form-data" class="space-y-5" id="ef-kiosk-form">
+                {% csrf_token %}
+                <input type="hidden" name="started_at" value="{{ started_at_iso }}">
+                <input type="hidden" name="last_field_interacted" id="id_kiosk_last_field" value="">
+
+                {% for field in fields %}
+                {% if field.type == 'heading' %}
+                <h2 class="text-lg font-semibold pt-2 border-b border-slate-200 pb-1">{{ field.label }}</h2>
+                {% elif field.type == 'calculated' %}
+                <div class="text-xs text-muted">{{ field.label }} computes automatically.</div>
+                {% elif field.type == 'long_text' %}
+                <div class="form-group">
+                    <label class="form-label text-base" for="id_kf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <textarea id="id_kf_{{ field.key }}" name="f_{{ field.key }}" rows="3" class="form-textarea w-full text-base" data-fkey="{{ field.key }}"></textarea>
+                </div>
+                {% elif field.type == 'select' %}
+                <div class="form-group">
+                    <label class="form-label text-base" for="id_kf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <select id="id_kf_{{ field.key }}" name="f_{{ field.key }}" class="form-select w-full text-base" data-fkey="{{ field.key }}">
+                        <option value="">Select...</option>
+                        {% for opt in field.options %}
+                        <option value="{{ opt }}">{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% elif field.type == 'checkbox' or field.type == 'consent_check' %}
+                <div class="form-group">
+                    <label class="inline-flex items-center gap-3 text-base cursor-pointer" for="id_kf_{{ field.key }}">
+                        <input type="checkbox" id="id_kf_{{ field.key }}" name="f_{{ field.key }}" data-fkey="{{ field.key }}">
+                        <span>{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</span>
+                    </label>
+                </div>
+                {% elif field.type == 'radio' %}
+                <fieldset class="form-group">
+                    <legend class="form-label text-base">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</legend>
+                    <div class="flex flex-wrap gap-4 mt-1">
+                        {% for opt in field.options %}
+                        <label class="inline-flex items-center gap-2 text-base cursor-pointer">
+                            <input type="radio" name="f_{{ field.key }}" value="{{ opt }}" data-fkey="{{ field.key }}">
+                            <span>{{ opt }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                {% elif field.type == 'file_upload' %}
+                <div class="form-group">
+                    <label class="form-label text-base" for="id_kf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="file" id="id_kf_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                </div>
+                {% elif field.type == 'number' or field.type == 'decimal' or field.type == 'rating' %}
+                <div class="form-group">
+                    <label class="form-label text-base" for="id_kf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="number" step="{% if field.type == 'decimal' %}0.01{% else %}1{% endif %}" id="id_kf_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full text-base" data-fkey="{{ field.key }}">
+                </div>
+                {% else %}
+                <div class="form-group">
+                    <label class="form-label text-base" for="id_kf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="text" id="id_kf_{{ field.key }}" name="f_{{ field.key }}" placeholder="{{ field.placeholder }}" class="form-input w-full text-base" data-fkey="{{ field.key }}">
+                </div>
+                {% endif %}
+                {% endfor %}
+
+                {% if obj.consent_required %}
+                <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="id_kiosk_consent">
+                        <input type="checkbox" id="id_kiosk_consent" name="consent_captured" required>
+                        <span>I consent to processing this submission{% if obj.consent_purpose %} for <strong>{{ obj.consent_purpose.name }}</strong>{% endif %}.</span>
+                    </label>
+                </div>
+                {% endif %}
+
+                <div class="flex gap-3 pt-2">
+                    <button type="submit" name="save_action" value="submit" class="btn btn-primary">{{ theme_config.submit_button_label|default:"Submit" }}</button>
+                    <button type="reset" class="btn btn-outline">Clear</button>
+                </div>
+            </form>
+
+            <script>
+            (function () {
+                const lastInput = document.getElementById("id_kiosk_last_field");
+                let idleTimer;
+                const resetIdle = () => {
+                    clearTimeout(idleTimer);
+                    idleTimer = setTimeout(() => { window.location.href = window.location.pathname; }, {{ idle_timeout_seconds|default:120 }} * 1000);
+                };
+                document.querySelectorAll("[data-fkey]").forEach((el) => {
+                    el.addEventListener("focus", () => { if (lastInput) lastInput.value = el.getAttribute("data-fkey") || ""; resetIdle(); });
+                    el.addEventListener("change", () => { if (lastInput) lastInput.value = el.getAttribute("data-fkey") || ""; resetIdle(); });
+                });
+                resetIdle();
+            })();
+            </script>
+            {% endif %}
+        </div>
+    </div>
+</main>
+</body>
+</html>
