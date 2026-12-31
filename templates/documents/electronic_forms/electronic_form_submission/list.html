@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Electronic Form Submissions — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:electronic_form_list' %}">Electronic Forms</a>
+            <span>/</span>
+            <span>Submissions</span>
+        </div>
+        <h1 class="page-title">Electronic Form Submissions</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:form_approval_inbox' %}" class="btn btn-outline">
+            <i data-lucide="check-square"></i>
+            <span>Approval Inbox</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_analytics' %}" class="btn btn-outline">
+            <i data-lucide="bar-chart-3"></i>
+            <span>Analytics</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=csv&form={{ form_param|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline">
+            <i data-lucide="download"></i>
+            <span>Export CSV</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=json&form={{ form_param|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline">
+            <i data-lucide="braces"></i>
+            <span>Export JSON</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_submission_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Submission</span>
+        </a>
+    </div>
+</div>
+
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="inbox"></i></div>
+        <div><div class="stat-value">{{ stats.total|default:0 }}</div><div class="stat-label">Total</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="send"></i></div>
+        <div><div class="stat-value">{{ stats.submitted|default:0 }}</div><div class="stat-label">Submitted</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="clock"></i></div>
+        <div><div class="stat-value">{{ stats.pending_approval|default:0 }}</div><div class="stat-label">In Approval</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div><div class="stat-value">{{ stats.approved|default:0 }}</div><div class="stat-label">Approved</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="award"></i></div>
+        <div><div class="stat-value">{{ stats.completed|default:0 }}</div><div class="stat-label">Completed</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alert-triangle"></i></div>
+        <div><div class="stat-value">{{ stats.invalid|default:0 }}</div><div class="stat-label">Invalid</div></div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DFSB-..., submitter, form..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_form">Form</label>
+                <select id="id_form" name="form" class="form-select w-full">
+                    <option value="">All Forms</option>
+                    {% for f in forms_qs %}
+                    <option value="{{ f.pk }}" {% if form_param == f.pk|stringformat:"d" %}selected{% endif %}>{{ f.number }} — {{ f.title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_channel">Channel</label>
+                <select id="id_channel" name="submission_channel" class="form-select w-full">
+                    <option value="">All Channels</option>
+                    {% for val, label in channel_choices %}
+                    <option value="{{ val }}" {% if submission_channel == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_validation_status">Validation</label>
+                <select id="id_validation_status" name="validation_status" class="form-select w-full">
+                    <option value="">All</option>
+                    {% for val, label in validation_status_choices %}
+                    <option value="{{ val }}" {% if validation_status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_date_from">From Date</label>
+                <input type="date" id="id_date_from" name="date_from" value="{{ date_from }}" class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_date_to">To Date</label>
+                <input type="date" id="id_date_to" name="date_to" value="{{ date_to }}" class="form-input w-full">
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:electronic_form_submission_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="font-semibold">Recorded Submissions ({{ total_count }})</span></div>
+    {% if submissions %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Form</th>
+                    <th>Channel</th>
+                    <th>Status</th>
+                    <th>Validation</th>
+                    <th>Submitter</th>
+                    <th class="text-right">Completion</th>
+                    <th>Generated</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in submissions %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        <a href="{% url 'documents:electronic_form_submission_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a>
+                    </td>
+                    <td>
+                        <div class="font-medium text-sm">{{ item.form.title }}</div>
+                        <div class="text-xs text-muted font-mono">{{ item.form.number }} v{{ item.form_version_snapshot }}</div>
+                    </td>
+                    <td><span class="badge {{ item.channel_badge }}">{{ item.get_submission_channel_display }}</span></td>
+                    <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                    <td><span class="badge {{ item.validation_status_badge }}">{{ item.get_validation_status_display }}</span></td>
+                    <td class="text-sm">{{ item.submitter_display }}</td>
+                    <td class="text-right font-mono text-xs">{% if item.field_completion_pct is not None %}{{ item.field_completion_pct }}%{% else %}—{% endif %}</td>
+                    <td class="text-xs">
+                        {% if item.generated_document %}
+                        <a href="{% url 'documents:document_detail' item.generated_document.pk %}" class="text-brand hover:underline">{{ item.generated_document.number }}</a>
+                        {% elif item.generated_draft %}
+                        <a href="{% url 'documents:draft_detail' item.generated_draft.pk %}" class="text-brand hover:underline">{{ item.generated_draft.number }}</a>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:electronic_form_submission_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:electronic_form_submission_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
+                            {% if user.is_superuser or user.is_tenant_admin %}
+                            <form method="post" action="{% url 'documents:electronic_form_submission_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete submission {{ item.number }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        <div class="flex gap-2">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">Prev</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">Next</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="inbox"></i>
+        <p>No submissions match the current filters.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
