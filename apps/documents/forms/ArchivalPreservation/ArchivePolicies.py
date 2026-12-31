@@ -45,10 +45,10 @@ class ArchivePolicyForm(TenantUniqueMixin, TenantModelForm):
             "name": forms.TextInput(attrs={"class": "form-input w-full"}),
             "code": forms.TextInput(attrs={"class": "form-input w-full", "placeholder": "e.g. ARCH-FIN-7Y"}),
             "description": forms.Textarea(attrs={"class": "form-textarea w-full", "rows": 2}),
-            "age_threshold_days": forms.NumberInput(attrs={"class": "form-input w-full", "min": 1}),
-            "default_worm_retention_years": forms.NumberInput(attrs={"class": "form-input w-full", "min": 0}),
-            "cooldown_days": forms.NumberInput(attrs={"class": "form-input w-full", "min": 0}),
-            "fixity_check_interval_days": forms.NumberInput(attrs={"class": "form-input w-full", "min": 1}),
+            "age_threshold_days": forms.NumberInput(attrs={"class": "form-input w-full", "min": 1, "max": 36500}),
+            "default_worm_retention_years": forms.NumberInput(attrs={"class": "form-input w-full", "min": 0, "max": 100}),
+            "cooldown_days": forms.NumberInput(attrs={"class": "form-input w-full", "min": 0, "max": 3650}),
+            "fixity_check_interval_days": forms.NumberInput(attrs={"class": "form-input w-full", "min": 1, "max": 3650}),
             "priority": forms.NumberInput(attrs={"class": "form-input w-full", "min": 1}),
             "notes": forms.Textarea(attrs={"class": "form-textarea w-full", "rows": 2}),
         }
@@ -62,6 +62,30 @@ class ArchivePolicyForm(TenantUniqueMixin, TenantModelForm):
             self.fields["target_volume"].queryset = StorageVolume.objects.filter(tenant=tenant).order_by("name")
             self.fields["workflow_definition"].queryset = DocumentProcessDefinition.objects.filter(tenant=tenant).order_by("name")
             self.fields["department"].queryset = OrgUnit.objects.filter(tenant=tenant).order_by("name")
+
+    def clean_age_threshold_days(self):
+        val = self.cleaned_data.get("age_threshold_days")
+        if val is not None and not (1 <= val <= 36500):
+            raise forms.ValidationError("Age threshold must be between 1 and 36500 days.")
+        return val
+
+    def clean_default_worm_retention_years(self):
+        val = self.cleaned_data.get("default_worm_retention_years")
+        if val is not None and not (0 <= val <= 100):
+            raise forms.ValidationError("WORM retention years must be between 0 and 100.")
+        return val
+
+    def clean_cooldown_days(self):
+        val = self.cleaned_data.get("cooldown_days")
+        if val is not None and not (0 <= val <= 3650):
+            raise forms.ValidationError("Cooldown days must be between 0 and 3650.")
+        return val
+
+    def clean_fixity_check_interval_days(self):
+        val = self.cleaned_data.get("fixity_check_interval_days")
+        if val is not None and not (1 <= val <= 3650):
+            raise forms.ValidationError("Fixity check interval must be between 1 and 3650 days.")
+        return val
 
     def clean(self):
         cleaned = super().clean()
