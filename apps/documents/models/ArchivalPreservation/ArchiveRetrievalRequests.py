@@ -189,6 +189,9 @@ class ArchiveRetrievalRequest(TenantNumbered):
             models.Index(fields=["tenant", "archival_package"], name="doc_drhy_tnt_pkg_idx"),
             models.Index(fields=["tenant", "retrieval_tier"], name="doc_drhy_tnt_tier_idx"),
             models.Index(fields=["tenant", "re_archive_due_at"], name="doc_drhy_tnt_due_idx"),
+            models.Index(fields=["tenant", "-requested_at"], name="doc_drhy_tnt_req_idx"),
+            models.Index(fields=["tenant", "archival_package", "-requested_at"], name="doc_drhy_tnt_pkg_at_idx"),
+            models.Index(fields=["tenant", "status", "re_archive_due_at"], name="doc_drhy_tnt_st_due_idx"),
         ]
 
     def __str__(self):
