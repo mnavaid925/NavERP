@@ -236,10 +236,16 @@ class ArchivePolicy(TenantNumbered):
         if self.trigger_type.startswith("age_"):
             if not self.age_threshold_days or self.age_threshold_days < 1:
                 errors["age_threshold_days"] = "Age threshold days must be at least 1 for age-based triggers."
+        if self.age_threshold_days is not None and self.age_threshold_days > 36500:
+            errors["age_threshold_days"] = "Age threshold days cannot exceed 36500."
         if self.default_worm_mode != "none" and self.default_worm_retention_years < 1:
             errors["default_worm_retention_years"] = "WORM retention years must be at least 1 when WORM mode is enabled."
-        if self.fixity_check_interval_days < 1:
-            errors["fixity_check_interval_days"] = "Fixity check interval must be at least 1 day."
+        if self.default_worm_retention_years is not None and self.default_worm_retention_years > 100:
+            errors["default_worm_retention_years"] = "WORM retention years cannot exceed 100."
+        if self.cooldown_days is not None and self.cooldown_days > 3650:
+            errors["cooldown_days"] = "Cooldown days cannot exceed 3650."
+        if self.fixity_check_interval_days < 1 or self.fixity_check_interval_days > 3650:
+            errors["fixity_check_interval_days"] = "Fixity check interval must be between 1 and 3650 days."
         if self.tenant_id:
             for field_name in (
                 "target_folder",
