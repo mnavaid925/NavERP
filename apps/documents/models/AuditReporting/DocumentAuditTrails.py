@@ -43,6 +43,11 @@ class DocumentAuditTrail(TenantNumbered):
         ("format_migrated", "Format Migrated / Normalized"),
         ("rehydration_requested", "Archive Rehydration Requested"),
         ("archive_access_granted", "Temporary Archive Access Granted"),
+        ("form_published", "Electronic Form Published"),
+        ("form_submitted", "Electronic Form Submitted"),
+        ("form_doc_generated", "Form Document Generated"),
+        ("form_step_approved", "Form Step Approved"),
+        ("form_step_rejected", "Form Step Rejected"),
     )
 
     ACTION_TYPE_CSS = {
@@ -75,6 +80,11 @@ class DocumentAuditTrail(TenantNumbered):
         "format_migrated": "badge-info",
         "rehydration_requested": "badge-amber",
         "archive_access_granted": "badge-amber",
+        "form_published": "badge-green",
+        "form_submitted": "badge-info",
+        "form_doc_generated": "badge-green",
+        "form_step_approved": "badge-green",
+        "form_step_rejected": "badge-red",
     }
 
     RESULT_CSS = {
