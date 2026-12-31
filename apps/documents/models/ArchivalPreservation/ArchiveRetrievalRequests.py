@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from apps.documents.models._base import TenantNumbered
@@ -251,10 +251,10 @@ class ArchiveRetrievalRequest(TenantNumbered):
     def clean(self):
         super().clean()
         errors = {}
-        if self.access_duration_hours is not None and self.access_duration_hours < 1:
-            errors["access_duration_hours"] = "Access duration must be at least 1 hour."
-        if self.max_downloads is not None and self.max_downloads < 1:
-            errors["max_downloads"] = "Maximum downloads must be at least 1."
+        if self.access_duration_hours is not None and not (1 <= self.access_duration_hours <= 720):
+            errors["access_duration_hours"] = "Access duration must be between 1 and 720 hours."
+        if self.max_downloads is not None and not (1 <= self.max_downloads <= 100):
+            errors["max_downloads"] = "Maximum downloads must be between 1 and 100."
         if self.estimated_sla_hours is not None:
             if not self.estimated_sla_hours.is_finite():
                 errors["estimated_sla_hours"] = "SLA hours must be a finite number."
@@ -283,9 +283,18 @@ class ArchiveRetrievalRequest(TenantNumbered):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        if not self.access_token:
+        auto_token = not self.access_token
+        if auto_token:
             self.access_token = self._allocate_access_token()
-        super().save(*args, **kwargs)
+        for attempt in range(5):
+            try:
+                with transaction.atomic():
+                    return super().save(*args, **kwargs)
+            except IntegrityError as exc:
+                if auto_token and "doc_drhy_tok_uniq" in str(exc) and attempt < 4:
+                    self.access_token = self._allocate_access_token()
+                    continue
+                raise
 
     def mark_ready(self, now=None):
         ts = now or timezone.now()
