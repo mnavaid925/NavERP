@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Workflow Step Blueprints — Electronic Forms — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:electronic_form_list' %}">Electronic Forms</a>
+            <span>/</span>
+            <span>Workflow Steps</span>
+        </div>
+        <h1 class="page-title">Form Workflow Step Blueprints</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:form_approval_inbox' %}" class="btn btn-outline">Approval Inbox</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:form_workflow_step_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Step</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
+    <strong>Note:</strong> Notification template/rule links and SLA hours are configuration metadata only — outbound email/SMS dispatch and background SLA escalation timers are not active (0.12).
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="git-branch"></i></div>
+        <div><div class="stat-value">{{ stats.total|default:0 }}</div><div class="stat-label">Total Steps</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div><div class="stat-value">{{ stats.active|default:0 }}</div><div class="stat-label">Active</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="shield-check"></i></div>
+        <div><div class="stat-value">{{ stats.required|default:0 }}</div><div class="stat-label">Required</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="clock"></i></div>
+        <div><div class="stat-value">{{ stats.with_sla|default:0 }}</div><div class="stat-label">With SLA</div></div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Name, DFWF-..., form..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_form">Form</label>
+                <select id="id_form" name="form" class="form-select w-full">
+                    <option value="">All Forms</option>
+                    {% for f in forms_qs %}
+                    <option value="{{ f.pk }}" {% if form_param == f.pk|stringformat:"d" %}selected{% endif %}>{{ f.number }} — {{ f.title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_step_type">Step Type</label>
+                <select id="id_step_type" name="step_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in step_type_choices %}
+                    <option value="{{ val }}" {% if step_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_assignment_mode">Assignment</label>
+                <select id="id_assignment_mode" name="assignment_mode" class="form-select w-full">
+                    <option value="">All Modes</option>
+                    {% for val, label in assignment_mode_choices %}
+                    <option value="{{ val }}" {% if assignment_mode == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_is_active">Active</label>
+                <select id="id_is_active" name="is_active" class="form-select w-full">
+                    <option value="">All</option>
+                    <option value="active" {% if is_active == 'active' %}selected{% endif %}>Active</option>
+                    <option value="inactive" {% if is_active == 'inactive' %}selected{% endif %}>Inactive</option>
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:form_workflow_step_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="font-semibold">Step Blueprints ({{ total_count }})</span></div>
+    {% if steps %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Order</th>
+                    <th>Name</th>
+                    <th>Form</th>
+                    <th>Type</th>
+                    <th>Assignment</th>
+                    <th>SLA</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in steps %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap"><a href="{% url 'documents:form_workflow_step_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a></td>
+                    <td class="font-mono text-xs">{{ item.step_order }}</td>
+                    <td class="font-medium text-sm">{{ item.name }}</td>
+                    <td class="text-sm">{{ item.form.title }}</td>
+                    <td><span class="badge {{ item.step_type_badge }}">{{ item.get_step_type_display }}</span></td>
+                    <td>
+                        <span class="badge {{ item.assignment_mode_badge }}">{{ item.get_assignment_mode_display }}</span>
+                        <div class="text-xs text-muted">{{ item.assignee_display }}</div>
+                    </td>
+                    <td class="text-xs">{% if item.sla_hours %}{{ item.sla_hours }}h{% else %}—{% endif %}</td>
+                    <td>{% if item.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %}</td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:form_workflow_step_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
+                            {% if user.is_superuser or user.is_tenant_admin %}
+                            <form method="post" action="{% url 'documents:form_workflow_step_reorder' %}" class="inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="step_id" value="{{ item.pk }}">
+                                <input type="hidden" name="direction" value="up">
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="btn btn-icon" title="Move Up"><i data-lucide="arrow-up"></i></button>
+                            </form>
+                            <form method="post" action="{% url 'documents:form_workflow_step_reorder' %}" class="inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="step_id" value="{{ item.pk }}">
+                                <input type="hidden" name="direction" value="down">
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="btn btn-icon" title="Move Down"><i data-lucide="arrow-down"></i></button>
+                            </form>
+                            <a href="{% url 'documents:form_workflow_step_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
+                            <form method="post" action="{% url 'documents:form_workflow_step_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete step {{ item.number }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        <div class="flex gap-2">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&step_type={{ step_type|urlencode }}&assignment_mode={{ assignment_mode|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Prev</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&step_type={{ step_type|urlencode }}&assignment_mode={{ assignment_mode|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Next</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="git-branch"></i>
+        <p>No workflow step blueprints match the current filters.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
