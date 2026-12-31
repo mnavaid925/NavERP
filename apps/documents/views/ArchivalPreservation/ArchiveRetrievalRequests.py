@@ -2,6 +2,7 @@ import secrets
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -43,6 +44,17 @@ def _record_retrieval_audit(request, req, action_type, details=None, is_success=
         user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:500],
         details_json=details or {},
     )
+
+
+def _is_tenant_admin(user):
+    return bool(user.is_superuser or getattr(user, "is_tenant_admin", False))
+
+
+def _check_retrieval_mutable(request, req):
+    if not _is_tenant_admin(request.user) and req.requested_by_id != request.user.id:
+        raise PermissionDenied("Only the requester or a tenant administrator can modify this retrieval request.")
+    if req.status not in ("requested", "pending_approval"):
+        raise PermissionDenied("Only requested or pending approval retrieval requests can be modified or deleted.")
 
 
 @login_required
@@ -115,6 +127,7 @@ def archive_retrieval_request_list(request):
             "status": status,
             "request_type": request_type,
             "retrieval_tier": retrieval_tier,
+            "is_admin": _is_tenant_admin(request.user),
         },
     )
 
@@ -187,6 +200,11 @@ def archive_retrieval_request_detail(request, pk):
             "allow_download": req.allow_download,
         }
     )
+    is_admin = _is_tenant_admin(request.user)
+    can_edit_delete = (
+        (is_admin or req.requested_by_id == request.user.id)
+        and req.status in ("requested", "pending_approval")
+    )
     return render(
         request,
         "documents/archival/archive_retrieval_request/detail.html",
@@ -195,17 +213,22 @@ def archive_retrieval_request_detail(request, pk):
             "grant_form": grant_form,
             "grant_reveal": grant_reveal,
             "now": timezone.now(),
+            "can_edit_delete": can_edit_delete,
         },
     )
 
 
 @login_required
 def archive_retrieval_request_edit(request, pk):
-    req = documents_object(request, ArchiveRetrievalRequest, pk)
     if request.method == "POST":
-        form = ArchiveRetrievalRequestForm(request.POST, instance=req, tenant=request.tenant)
-        if form.is_valid():
-            with transaction.atomic():
+        with transaction.atomic():
+            req = get_object_or_404(
+                ArchiveRetrievalRequest.objects.select_for_update().filter(tenant=request.tenant),
+                pk=pk,
+            )
+            _check_retrieval_mutable(request, req)
+            form = ArchiveRetrievalRequestForm(request.POST, instance=req, tenant=request.tenant)
+            if form.is_valid():
                 req = form.save()
                 write_audit_log(
                     request.user,
@@ -214,9 +237,11 @@ def archive_retrieval_request_edit(request, pk):
                     {"detail": f"Updated archive retrieval request {req.number}"},
                     tenant=request.tenant,
                 )
-            messages.success(request, f"Retrieval request {req.number} updated.")
-            return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
+                messages.success(request, f"Retrieval request {req.number} updated.")
+                return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
     else:
+        req = documents_object(request, ArchiveRetrievalRequest, pk)
+        _check_retrieval_mutable(request, req)
         form = ArchiveRetrievalRequestForm(instance=req, tenant=request.tenant)
 
     return render(
@@ -229,9 +254,13 @@ def archive_retrieval_request_edit(request, pk):
 @login_required
 @require_POST
 def archive_retrieval_request_delete(request, pk):
-    req = documents_object(request, ArchiveRetrievalRequest, pk)
-    label = req.number
     with transaction.atomic():
+        req = get_object_or_404(
+            ArchiveRetrievalRequest.objects.select_for_update().filter(tenant=request.tenant),
+            pk=pk,
+        )
+        _check_retrieval_mutable(request, req)
+        label = req.number
         write_audit_log(
             request.user,
             req,
