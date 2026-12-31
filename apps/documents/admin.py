@@ -671,6 +671,9 @@ class ArchivePolicyAdmin(admin.ModelAdmin):
     search_fields = ("number", "code", "name")
     readonly_fields = ("number", "created_at", "updated_at")
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).defer("description", "notes")
+
 
 @admin.register(ArchivalPackage)
 class ArchivalPackageAdmin(admin.ModelAdmin):
@@ -695,6 +698,18 @@ class ArchivalPackageAdmin(admin.ModelAdmin):
         "updated_at",
     )
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if getattr(request, "resolver_match", None) and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer(
+                "anchor_proof_json",
+                "premis_events_json",
+                "premis_agents_json",
+                "premis_rights_json",
+                "bag_manifest_json",
+            )
+        return qs
+
     def get_actions(self, request):
         actions = super().get_actions(request)
         actions.pop("delete_selected", None)
@@ -717,6 +732,12 @@ class FormatMigrationJobAdmin(admin.ModelAdmin):
         "updated_at",
     )
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if getattr(request, "resolver_match", None) and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer("validation_report_json")
+        return qs
+
 
 @admin.register(ArchiveRetrievalRequest)
 class ArchiveRetrievalRequestAdmin(admin.ModelAdmin):
@@ -724,10 +745,10 @@ class ArchiveRetrievalRequestAdmin(admin.ModelAdmin):
     list_filter = ("request_type", "retrieval_tier", "status", "is_grant_active", "tenant")
     list_select_related = ("tenant", "archival_package", "document", "requested_by")
     search_fields = ("number", "title", "recipient_name", "recipient_email")
-    exclude = ("passcode_hash",)
+    exclude = ("passcode_hash", "access_token")
     readonly_fields = (
         "number",
-        "access_token",
+        "access_token_prefix",
         "requested_at",
         "approved_at",
         "rehydrated_at",
@@ -740,6 +761,18 @@ class ArchiveRetrievalRequestAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+
+    @admin.display(description="Access Token (Prefix)")
+    def access_token_prefix(self, obj):
+        if not obj or not obj.access_token:
+            return "—"
+        return f"{obj.access_token[:8]}…"
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if getattr(request, "resolver_match", None) and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer("passcode_hash", "business_justification", "rejection_reason", "notes")
+        return qs
 
 
 
