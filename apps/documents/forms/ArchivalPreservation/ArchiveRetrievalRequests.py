@@ -84,13 +84,13 @@ class ArchiveGrantIssueForm(forms.Form):
     """Write-only form to issue or rotate a scoped temporary access grant (never bound to stored hash)."""
 
     grant_passcode = forms.CharField(
-        min_length=6,
+        min_length=12,
         max_length=64,
         required=False,
         widget=forms.PasswordInput(
             attrs={"class": "form-input w-full", "autocomplete": "new-password", "placeholder": "Leave blank to auto-generate"}
         ),
-        help_text="Minimum 6 characters. Leave blank to auto-generate a random passcode shown once.",
+        help_text="Minimum 12 characters. Leave blank to auto-generate a random passcode shown once.",
     )
     duration_hours = forms.IntegerField(
         min_value=1,
