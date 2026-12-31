@@ -17,17 +17,19 @@
     </div>
     <div class="page-actions flex-wrap">
         <a href="{% url 'documents:format_migration_job_list' %}" class="btn btn-outline">Back to List</a>
+        {% if can_edit_delete %}
         <a href="{% url 'documents:format_migration_job_edit' job.pk %}" class="btn btn-primary">
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
-        <form method="post" action="{% url 'documents:format_migration_job_delete' job.pk %}" class="inline" onsubmit="return confirm('Delete migration job {{ job.number }}?');">
+        <form method="post" action="{% url 'documents:format_migration_job_delete' job.pk %}" class="inline" onsubmit="return confirm('Delete migration job {{ job.number|escapejs }}?');">
             {% csrf_token %}
             <button type="submit" class="btn btn-danger">
                 <i data-lucide="trash-2"></i>
                 <span>Delete</span>
             </button>
         </form>
+        {% endif %}
     </div>
 </div>
 
@@ -95,7 +97,7 @@
                 </form>
                 {% endif %}
                 {% if can_cancel %}
-                <form method="post" action="{% url 'documents:format_migration_job_cancel' job.pk %}" onsubmit="return confirm('Cancel migration job {{ job.number }}?');">
+                <form method="post" action="{% url 'documents:format_migration_job_cancel' job.pk %}" onsubmit="return confirm('Cancel migration job {{ job.number|escapejs }}?');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-outline w-full">
                         <i data-lucide="ban"></i>
