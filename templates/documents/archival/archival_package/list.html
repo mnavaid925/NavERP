@@ -191,10 +191,10 @@
                                 <a href="{% url 'documents:archival_package_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
                                     <i data-lucide="pencil"></i>
                                 </a>
-                                {% if not item.is_compliance_locked %}
-                                <form method="post" action="{% url 'documents:archival_package_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete archival package {{ item.number }}?');">
+                                {% if not item.is_compliance_locked and not item.has_active_hold %}
+                                <form method="post" action="{% url 'documents:archival_package_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete archival package {{ item.number|escapejs }}?');">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                    <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete">
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
