@@ -49,32 +49,84 @@
                 {% elif field.type == 'long_text' %}
                 <div class="form-group">
                     <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <textarea id="id_rf_{{ field.key }}" name="f_{{ field.key }}" rows="3" class="form-textarea w-full"></textarea>
+                    <textarea id="id_rf_{{ field.key }}" name="f_{{ field.key }}" rows="3" class="form-textarea w-full">{{ field.value }}</textarea>
                 </div>
                 {% elif field.type == 'select' %}
                 <div class="form-group">
                     <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
                     <select id="id_rf_{{ field.key }}" name="f_{{ field.key }}" class="form-select w-full">
                         <option value="">Select...</option>
-                        {% for opt in field.options %}<option value="{{ opt }}">{{ opt }}</option>{% endfor %}
+                        {% for opt in field.options %}<option value="{{ opt }}" {% if opt == field.value %}selected{% endif %}>{{ opt }}</option>{% endfor %}
                     </select>
                 </div>
+                {% elif field.type == 'multi_select' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <select id="id_rf_{{ field.key }}" name="f_{{ field.key }}" multiple class="form-select w-full">
+                        {% for opt in field.options %}<option value="{{ opt }}" {% if opt in field.values_list %}selected{% endif %}>{{ opt }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% elif field.type == 'radio' %}
+                <fieldset class="form-group">
+                    <legend class="form-label">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</legend>
+                    <div class="flex flex-wrap gap-4 mt-1">
+                        {% for opt in field.options %}
+                        <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
+                            <input type="radio" name="f_{{ field.key }}" value="{{ opt }}" {% if opt == field.value %}checked{% endif %}>
+                            <span>{{ opt }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
                 {% elif field.type == 'checkbox' or field.type == 'consent_check' %}
                 <div class="form-group">
                     <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="id_rf_{{ field.key }}">
-                        <input type="checkbox" id="id_rf_{{ field.key }}" name="f_{{ field.key }}">
-                        <span>{{ field.label }}</span>
+                        <input type="checkbox" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" {% if field.checked %}checked{% endif %}>
+                        <span>{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</span>
                     </label>
                 </div>
                 {% elif field.type == 'file_upload' %}
                 <div class="form-group">
                     <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}</label>
                     <input type="file" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full">
+                    {% if field.value %}<div class="text-xs text-muted mt-1">Saved: {{ field.value }}</div>{% endif %}
+                </div>
+                {% elif field.type == 'hidden' %}
+                <input type="hidden" name="f_{{ field.key }}" value="{{ field.value }}">
+                {% elif field.type == 'repeating_group' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }} (JSON array){% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <textarea id="id_rf_{{ field.key }}" name="f_{{ field.key }}" rows="3" class="form-textarea w-full font-mono text-xs">{{ field.value }}</textarea>
+                </div>
+                {% elif field.type == 'number' or field.type == 'decimal' or field.type == 'rating' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="number" step="{% if field.type == 'decimal' %}0.01{% else %}1{% endif %}" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full">
+                </div>
+                {% elif field.type == 'email' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="email" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full">
+                </div>
+                {% elif field.type == 'date' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="date" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full">
+                </div>
+                {% elif field.type == 'datetime' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="datetime-local" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full">
+                </div>
+                {% elif field.type == 'signature_pad' %}
+                <div class="form-group">
+                    <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }} (Typed Signature){% if field.required %} <span class="req">*</span>{% endif %}</label>
+                    <input type="text" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" placeholder="Type full legal name" class="form-input w-full">
                 </div>
                 {% else %}
                 <div class="form-group">
                     <label class="form-label" for="id_rf_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <input type="text" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full">
+                    <input type="text" id="id_rf_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full">
                 </div>
                 {% endif %}
                 {% endfor %}
