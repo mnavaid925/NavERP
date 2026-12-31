@@ -42042,4 +42042,18 @@ apps/quality/
 - **Parked to sibling sub-modules:** retention schedules/legal holds/destruction certs (`13.9`, reused), append-only audit trail/UBA/chain-of-custody packs (`13.10`, reused), BPMN modeling/webhooks (`13.11`, reused), storage volume provisioning/tiers (`13.4`, reused), OCR/full-text indexing (`13.5`/`13.6`, reused), electronic archival intake forms (`13.15`), contract milestone triggers (`13.16`), DB backups/DR/`DataArchive` (`0.8`/`0.16`, bridged by FK).
 
 ## Review notes
-(filled in at the end)
+- **Completed:** 2026-12-31 · **BASE:** `d6d750b0a5326bbd16f291ab867534cbfb3f4036`
+- **Delivered:** 4 tenant-scoped `TenantNumbered` models (`ArchivePolicy` `[DARC-]`, `ArchivalPackage` `[DAIP-]`, `FormatMigrationJob` `[DMIG-]`, `ArchiveRetrievalRequest` `[DRHY-]`), 5 forms (incl. write-only `ArchiveGrantIssueForm`), 5 view modules (36 endpoints) + private `_audit.py`, 5 URL modules (36 routes), 17 templates under `templates/documents/archival/`, additive `DocumentAuditTrail` archival action types, Django admin registrations, idempotent `seed_documents` block (4/5/4/4 rows per tenant), `LIVE_LINKS["13.14"]` (5 exact `NavERP.md` bullets + 2 extra leaves), and migrations `0028` + `0029` (composite indexes) applied on real MariaDB 10.4 (`nav_erp`).
+- **Smoke (Phase 3.5):** Caught & fixed **D1** (`DocumentLegalHold.placed_by`, `ddc98f2a`/`a2f7d40e`) and **D2** (`StorageVolume.code`, `ddc98f2a`). All 24/24 IDORs returned 404, 11/11 RBAC denials returned 403, 14/14 POST-only returned 405, empty tenant dashboard returned `"—"`, sidebar 13.14 Live, 6/6 N+1 checks flat.
+- **Reviews (Phase 4, strictly serial):** `code-reviewer` → `explorer` → `frontend-reviewer` → `performance-reviewer` → `qa-smoke-tester` → `security-reviewer` → `.claude/tasks/review-documents-13.14.md` (43 deduped items: C1–C6, I1–I24, M1–M13).
+- **Fixes (Phase 5, `code-fixer`):** 40/43 fixed across 64 single-file commits (`f380e530..cbb57ca6`), 3/43 deferred to gaps, 0 open; verified on real MariaDB 10.4 (`manage.py check` clean, `makemigrations documents --check --dry-run` clean, `seed_documents` ×2 idempotent).
+- **Tests (Phase 6, strictly serial):**
+  - `apps/documents/tests/conftest.py` (append-only block below marker, `47f20b43`)
+  - `test_archival_preservation_models.py`: **84/84 passed** (`be874afb`)
+  - `test_archival_preservation_forms.py`: **154/154 passed** (`30a24080`)
+  - `test_archival_preservation_views.py`: **34/34 passed** (`43356fcc`, incl. 6/6 N+1 invariance)
+  - `test_archival_preservation_security.py`: **151/151 passed** (`07458b63`)
+  - Full unfiltered `pytest apps/documents/tests/`: **1,499/1,499 passed** (0 failed, 4m33s).
+- **Docs (Phase 7):** Updated `.claude/skills/documents/SKILL.md` (`46529123`) and `README.md` (`f9fc3ec5`, migrations `0001-0029`, `1,499` green tests).
+- **Gaps:** Tracked in [gaps-documents-13.14.md](file:///c:/xampp/htdocs/NavERP/.agents/tasks/gaps-documents-13.14.md) (`GAP-documents-13.14-01` through `GAP-documents-13.14-12`).
+- **Push:** Not pushed (manual user push only).
