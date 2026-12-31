@@ -9,6 +9,10 @@ from apps.accounts.models import Role
 from apps.core.models import (
     BusinessRule,
     ConnectorDefinition,
+    ConsentPurpose,
+    ConsentRecord,
+    NotificationRule,
+    NotificationTemplate,
     OrgUnit,
     Party,
     Tenant,
@@ -64,7 +68,11 @@ from apps.documents.models import (
     MobileNotification,
     ArchivePolicy,
     ArchivalPackage,
+    ElectronicForm,
+    ElectronicFormSubmission,
     FormatMigrationJob,
+    FormDocumentRule,
+    FormWorkflowStep,
     ArchiveRetrievalRequest,
     RecordDeclaration,
     RetentionSchedule,
@@ -89,6 +97,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options.get("flush"):
             self.stdout.write("Flushing documents module data...")
+            FormWorkflowStep.objects.all().delete()
+            FormDocumentRule.objects.all().delete()
+            ElectronicFormSubmission.objects.all().delete()
+            ElectronicForm.objects.all().delete()
             ArchiveRetrievalRequest.objects.all().delete()
             FormatMigrationJob.objects.all().delete()
             ArchivalPackage.objects.all().delete()
@@ -3415,6 +3427,434 @@ class Command(BaseCommand):
                         )
                         ret4.full_clean()
                         ret4.save()
+
+                # ===== 13.15 Electronic Forms & Data Capture =====
+                if not ElectronicForm.objects.filter(tenant=tenant).exists():
+                    from apps.documents.services.electronic_forms import (
+                        run_document_rule,
+                        validate_submission_payload,
+                    )
+
+                    ef_owner = (
+                        User.objects.filter(tenant=tenant, is_tenant_admin=True).order_by("pk").first()
+                        or User.objects.filter(tenant=tenant).order_by("pk").first()
+                    )
+                    ef_dept = OrgUnit.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_party = Party.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_role = Role.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_folder = DocumentFolder.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_schema = MetadataSchema.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_ret = RetentionSchedule.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_bpm = DocumentProcessDefinition.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_whk = DocumentWebhookTrigger.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_kiosk = (
+                        MobileDevice.objects.filter(tenant=tenant, managed_mode="shared").order_by("pk").first()
+                        or MobileDevice.objects.filter(tenant=tenant).order_by("pk").first()
+                    )
+                    ef_tpl = DocumentTemplate.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_sec = TemplateSection.objects.filter(tenant=tenant, template=ef_tpl).order_by("order", "pk").first() if ef_tpl else None
+                    ef_purpose = ConsentPurpose.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_ntmpl = NotificationTemplate.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_nrule = NotificationRule.objects.filter(tenant=tenant).order_by("pk").first()
+                    ef_now = timezone.now()
+
+                    vendor_schema = [
+                        {"key": "vendor_name", "label": "Vendor Legal Name", "type": "short_text", "page": 1, "order": 10, "required": True},
+                        {"key": "contact_email", "label": "Contact Email", "type": "email", "page": 1, "order": 20, "required": True},
+                        {"key": "annual_value", "label": "Estimated Annual Value", "type": "decimal", "page": 1, "order": 30, "required": True, "validation": {"min": 0}},
+                        {"key": "tax_exempt", "label": "Tax Exempt Entity?", "type": "checkbox", "page": 1, "order": 40, "required": False},
+                        {"key": "exemption_note", "label": "Exemption Basis", "type": "long_text", "page": 1, "order": 50, "required": False},
+                        {"key": "buffer_estimate", "label": "10% Contingency", "type": "calculated", "page": 1, "order": 60, "formula": "round(annual_value * 0.1, 2)"},
+                    ]
+                    vendor_logic = [
+                        {
+                            "id": "show_exempt",
+                            "logic": "all_and",
+                            "conditions": [{"field": "tax_exempt", "operator": "eq", "value": True}],
+                            "action": "show",
+                            "target_field": "exemption_note",
+                        }
+                    ]
+
+                    f_vendor = ElectronicForm(
+                        tenant=tenant,
+                        title="Vendor Onboarding Intake",
+                        slug="vendor-onboarding-intake",
+                        description="Multi-step supplier intake with conditional tax-exemption disclosure and document assembly.",
+                        category="vendor",
+                        status="published",
+                        version_number=2,
+                        published_at=ef_now - timezone.timedelta(days=14),
+                        schema_json=vendor_schema,
+                        logic_rules_json=vendor_logic,
+                        theme_config_json={"layout_mode": "multi_step_wizard", "submit_button_label": "Submit Vendor Packet"},
+                        accent_color="#2563EB",
+                        allow_web_intake=True,
+                        allow_mobile_intake=True,
+                        allow_kiosk_mode=False,
+                        allow_anonymous_public=True,
+                        allow_save_and_resume=True,
+                        consent_required=False,
+                        rate_limit_per_hour=60,
+                        default_folder=ef_folder,
+                        metadata_schema=ef_schema,
+                        retention_schedule=ef_ret,
+                        process_definition=ef_bpm,
+                        consent_purpose=ef_purpose,
+                        notification_rule=ef_nrule,
+                        department=ef_dept,
+                        owner=ef_owner,
+                        default_document_type="contract",
+                        default_classification="confidential",
+                        view_count=48,
+                        start_count=26,
+                    )
+                    f_vendor.full_clean()
+                    f_vendor.save()
+
+                    f_kiosk = ElectronicForm(
+                        tenant=tenant,
+                        title="Lobby Visitor Sign-In Kiosk",
+                        slug="lobby-visitor-kiosk",
+                        description="Shared-tablet kiosk check-in with auto-reset timer and offline-cache metadata flag.",
+                        category="intake",
+                        status="published",
+                        version_number=1,
+                        published_at=ef_now - timezone.timedelta(days=7),
+                        schema_json=[
+                            {"key": "visitor_name", "label": "Full Name", "type": "short_text", "page": 1, "order": 10, "required": True},
+                            {"key": "host_name", "label": "Visiting Host", "type": "short_text", "page": 1, "order": 20, "required": True},
+                            {"key": "badge_type", "label": "Badge Type", "type": "select", "page": 1, "order": 30, "required": True, "options": ["Visitor", "Contractor", "Auditor"]},
+                        ],
+                        theme_config_json={"layout_mode": "single_page", "submit_button_label": "Check In"},
+                        accent_color="#0F766E",
+                        allow_web_intake=True,
+                        allow_mobile_intake=True,
+                        allow_kiosk_mode=True,
+                        allow_anonymous_public=False,
+                        allow_offline_cache=True,
+                        kiosk_auto_reset_seconds=12,
+                        kiosk_idle_timeout_seconds=90,
+                        default_kiosk_device=ef_kiosk,
+                        department=ef_dept,
+                        owner=ef_owner,
+                        view_count=22,
+                        start_count=14,
+                    )
+                    f_kiosk.full_clean()
+                    f_kiosk.save()
+
+                    f_protected = ElectronicForm(
+                        tenant=tenant,
+                        title="Compliance Attestation (Passcode Gated)",
+                        slug="compliance-attestation",
+                        description="Anonymous-enabled external attestation protected by hashed passcode gate.",
+                        category="compliance",
+                        status="published",
+                        version_number=1,
+                        published_at=ef_now - timezone.timedelta(days=10),
+                        schema_json=[
+                            {"key": "signer_email", "label": "Work Email", "type": "email", "page": 1, "order": 10, "required": True},
+                            {"key": "attested", "label": "I confirm policy review", "type": "consent_check", "page": 1, "order": 20, "required": True},
+                        ],
+                        theme_config_json={"layout_mode": "single_page"},
+                        accent_color="#7C3AED",
+                        allow_anonymous_public=True,
+                        consent_required=True,
+                        consent_purpose=ef_purpose,
+                        department=ef_dept,
+                        owner=ef_owner,
+                        view_count=15,
+                        start_count=10,
+                    )
+                    f_protected.set_passcode("demo2027")
+                    f_protected.full_clean()
+                    f_protected.save()
+
+                    f_draft = ElectronicForm(
+                        tenant=tenant,
+                        title="Incident Report (Draft v1)",
+                        slug="incident-report-draft",
+                        description="Unpublished incident intake under design.",
+                        category="incident",
+                        status="draft",
+                        schema_json=[
+                            {"key": "summary", "label": "Incident Summary", "type": "long_text", "page": 1, "order": 10, "required": True},
+                        ],
+                        accent_color="#DC2626",
+                        department=ef_dept,
+                        owner=ef_owner,
+                    )
+                    f_draft.full_clean()
+                    f_draft.save()
+
+                    f_paused = ElectronicForm(
+                        tenant=tenant,
+                        title="Quarterly Employee Pulse Survey",
+                        slug="quarterly-pulse-survey",
+                        description="Paused between quarterly survey windows.",
+                        category="survey",
+                        status="paused",
+                        schema_json=[
+                            {"key": "score", "label": "Satisfaction (1-5)", "type": "rating", "page": 1, "order": 10, "required": True, "validation": {"min": 1, "max": 5}},
+                        ],
+                        department=ef_dept,
+                        owner=ef_owner,
+                    )
+                    f_paused.full_clean()
+                    f_paused.save()
+
+                    f_archived = ElectronicForm(
+                        tenant=tenant,
+                        title="Legacy Equipment Request (2025)",
+                        slug="legacy-equipment-2025",
+                        description="Retired intake form kept for historical submissions.",
+                        category="request",
+                        status="archived",
+                        department=ef_dept,
+                        owner=ef_owner,
+                    )
+                    f_archived.full_clean()
+                    f_archived.save()
+
+                    # Workflow step blueprints (4 rows)
+                    wf1 = FormWorkflowStep(
+                        tenant=tenant,
+                        form=f_vendor,
+                        step_order=10,
+                        name="Procurement Triage Review",
+                        step_type="review",
+                        assignment_mode="specific_user" if ef_owner else "form_submitter_manager",
+                        assignee_user=ef_owner,
+                        on_approve_action="next_step",
+                        on_reject_action="return_to_submitter",
+                        sla_hours=24,
+                        notification_template=ef_ntmpl,
+                        notification_rule=ef_nrule,
+                    )
+                    wf1.full_clean()
+                    wf1.save()
+
+                    wf2 = FormWorkflowStep(
+                        tenant=tenant,
+                        form=f_vendor,
+                        step_order=20,
+                        name="Finance Approval Gate",
+                        step_type="approval",
+                        assignment_mode="role_pool" if ef_role else "form_submitter_manager",
+                        assignee_role=ef_role,
+                        on_approve_action="next_step",
+                        on_reject_action="reject_final",
+                        sla_hours=48,
+                        escalation_user=ef_owner,
+                    )
+                    wf2.full_clean()
+                    wf2.save()
+
+                    wf3 = FormWorkflowStep(
+                        tenant=tenant,
+                        form=f_vendor,
+                        step_order=30,
+                        name="Generate Vendor Dossier",
+                        step_type="generate_document",
+                        assignment_mode="org_unit" if ef_dept else "form_submitter_manager",
+                        assignee_org_unit=ef_dept,
+                        on_approve_action="next_step",
+                        on_reject_action="return_to_step",
+                        on_reject_target_step=10,
+                    )
+                    wf3.full_clean()
+                    wf3.save()
+
+                    wf4 = FormWorkflowStep(
+                        tenant=tenant,
+                        form=f_vendor,
+                        step_order=40,
+                        name="Compliance Notification (Config)",
+                        step_type="notify_only",
+                        assignment_mode="field_email_value",
+                        assignee_field_key="contact_email",
+                        on_approve_action="complete",
+                        on_reject_action="reject_final",
+                        notify_submitter_on_complete=True,
+                        is_required=False,
+                    )
+                    wf4.full_clean()
+                    wf4.save()
+
+                    # Document generation rules (3 rows)
+                    dr1 = FormDocumentRule(
+                        tenant=tenant,
+                        form=f_vendor,
+                        name="Vendor Summary Draft",
+                        priority=10,
+                        trigger_event="manual",
+                        output_mode="create_draft",
+                        output_format="html",
+                        template=ef_tpl,
+                        target_folder=ef_folder,
+                        title_pattern="Vendor Onboarding: {{vendor_name}} ({{submission_number}})",
+                        field_mapping_json={"vendor_upper": {"field_key": "vendor_name", "transform": "uppercase"}},
+                        conditional_sections_json=(
+                            [{"section_id": ef_sec.pk, "logic": "all_and", "conditions": [{"field": "tax_exempt", "operator": "eq", "value": True}]}]
+                            if ef_sec
+                            else []
+                        ),
+                        target_document_type="contract",
+                        target_classification="confidential",
+                    )
+                    dr1.full_clean()
+                    dr1.save()
+
+                    dr2 = FormDocumentRule(
+                        tenant=tenant,
+                        form=f_vendor,
+                        name="Vendor Repository Record",
+                        priority=20,
+                        trigger_event="on_approval_complete",
+                        output_mode="create_document",
+                        output_format="markdown",
+                        template=ef_tpl,
+                        target_folder=ef_folder,
+                        metadata_schema=ef_schema,
+                        metadata_mapping_json={"vendor_name": "vendor_name", "contact_email": "contact_email"},
+                        auto_declare_record=bool(ef_ret),
+                        retention_schedule=ef_ret,
+                        auto_start_process=bool(ef_bpm),
+                        process_definition=ef_bpm,
+                        webhook_trigger=ef_whk,
+                        target_document_type="contract",
+                        target_classification="confidential",
+                    )
+                    dr2.full_clean()
+                    dr2.save()
+
+                    dr3 = FormDocumentRule(
+                        tenant=tenant,
+                        form=f_kiosk,
+                        name="Visitor Log JSON Snapshot",
+                        priority=30,
+                        trigger_event="manual",
+                        output_mode="create_document",
+                        output_format="json_snapshot",
+                        title_pattern="Visitor Sign-In: {{visitor_name}} ({{submission_number}})",
+                        target_document_type="general",
+                        target_classification="internal",
+                    )
+                    dr3.full_clean()
+                    dr3.save()
+
+                    # 18 submissions across channels/statuses (guarantees page 2 + NULL!=0 + skipped branch)
+                    sub_specs = [
+                        (f_vendor, "web", "approved", 195, False, "Acme Supply Co", "ap@acmesupply.example", 25000, "off-001"),
+                        (f_vendor, "web", "pending_approval", 240, True, "Northwind Logistics", "tax@northwind.example", 48000, "off-002"),
+                        (f_vendor, "mobile", "pending_approval", None, False, "Bluebird Freight", "ops@bluebird.example", 12000, ""),
+                        (f_vendor, "internal_staff", "completed", 310, False, "Meridian Parts", "sales@meridian.example", 61500, ""),
+                        (f_vendor, "web", "submitted", 120, False, "Summit Packaging", "hi@summit.example", 9500, ""),
+                        (f_vendor, "api_import", "changes_requested", None, True, "Harbor Materials", "compliance@harbor.example", 88000, "api-006"),
+                        (f_vendor, "web", "rejected", 410, False, "Cascade Tools", "info@cascade.example", 4200, ""),
+                        (f_vendor, "web", "draft", None, False, "Draft Applicant A", "drafta@example.com", 1500, ""),
+                        (f_vendor, "mobile", "draft", None, False, "Draft Applicant B", "draftb@example.com", 2100, ""),
+                        (f_kiosk, "kiosk", "submitted", 42, False, "Visitor One", "v1@example.com", 0, ""),
+                        (f_kiosk, "kiosk", "completed", 55, False, "Visitor Two", "v2@example.com", 0, ""),
+                        (f_kiosk, "offline_synced", "submitted", 68, False, "Visitor Offline", "v3@example.com", 0, "kiosk-off-12"),
+                        (f_kiosk, "kiosk", "submitted", 39, False, "Visitor Four", "v4@example.com", 0, ""),
+                        (f_protected, "web", "completed", 95, False, "Attestor Alpha", "a@example.com", 0, ""),
+                        (f_protected, "web", "submitted", 110, False, "Attestor Beta", "b@example.com", 0, ""),
+                        (f_vendor, "web", "approved", 160, False, "Solaris Components", "sales@solaris.example", 34000, ""),
+                        (f_vendor, "mobile", "submitted", 205, False, "Vertex Plastics", "orders@vertex.example", 19800, ""),
+                        (f_vendor, "web", "withdrawn", None, False, "Withdrawn Vendor", "wd@example.com", 5000, ""),
+                    ]
+                    first_completed_sub = None
+                    for idx, (frm, chn, sts, secs, exempt, name, email, val, off_id) in enumerate(sub_specs, start=1):
+                        if frm.pk == f_vendor.pk:
+                            payload = {
+                                "vendor_name": name,
+                                "contact_email": email,
+                                "annual_value": val,
+                                "tax_exempt": exempt,
+                            }
+                            if exempt:
+                                payload["exemption_note"] = "Registered 501(c)(3) / exempt certificate on file."
+                        elif frm.pk == f_kiosk.pk:
+                            payload = {"visitor_name": name, "host_name": "Operations Lead", "badge_type": "Visitor"}
+                        else:
+                            payload = {"signer_email": email, "attested": True}
+
+                        vr = validate_submission_payload(frm.field_list, frm.logic_rules_json or [], payload)
+                        comp = dict(vr["computed_values"])
+                        if vr["skipped_fields"]:
+                            comp["skipped_fields"] = vr["skipped_fields"]
+
+                        sub_ts = ef_now - timezone.timedelta(days=max(0, 18 - idx), hours=idx)
+                        start_ts = sub_ts - timezone.timedelta(seconds=secs) if secs is not None else None
+                        sub = ElectronicFormSubmission(
+                            tenant=tenant,
+                            form=frm,
+                            submission_channel=chn,
+                            form_version_snapshot=frm.version_number,
+                            schema_snapshot_json=frm.field_list,
+                            status=sts,
+                            response_data_json=payload,
+                            computed_values_json=comp,
+                            validation_status=vr["validation_status"],
+                            validation_errors_json=vr["errors"],
+                            current_step_order=10 if sts in ("pending_approval", "changes_requested") else 0,
+                            step_history_json=(
+                                [{"step_order": 10, "step_name": wf1.name, "action": "entered", "entered_at": (ef_now - timezone.timedelta(hours=72)).isoformat()}]
+                                if sts in ("pending_approval", "changes_requested")
+                                else []
+                            ),
+                            started_at=start_ts,
+                            submitted_at=None if sts == "draft" else sub_ts,
+                            completed_at=sub_ts if sts in ("approved", "completed", "rejected", "withdrawn") else None,
+                            completion_seconds=secs,
+                            total_visible_fields=vr["total_visible_fields"],
+                            answered_fields_count=vr["answered_fields_count"],
+                            field_completion_pct=vr["field_completion_pct"],
+                            last_field_interacted="annual_value" if sts == "draft" else "",
+                            offline_client_id=off_id,
+                            submitter_user=ef_owner if chn == "internal_staff" else None,
+                            submitter_party=ef_party if idx == 1 else None,
+                            submitter_name=name,
+                            submitter_email=email,
+                            consent_captured=(frm.pk == f_protected.pk or idx == 1),
+                            consent_timestamp=sub_ts if (frm.pk == f_protected.pk or idx == 1) else None,
+                            kiosk_device=ef_kiosk if chn == "kiosk" else None,
+                        )
+                        if sts != "draft":
+                            sub.submission_hash = sub.compute_submission_hash()
+                        if sts == "draft" and frm.allow_save_and_resume:
+                            sub.issue_resume_token()
+                        sub.full_clean()
+                        sub.save()
+
+                        if idx == 14 and ef_purpose and ef_party:
+                            crec = ConsentRecord.objects.create(
+                                tenant=tenant,
+                                party=ef_party,
+                                purpose=ef_purpose,
+                                action="granted",
+                                source="web_form",
+                                evidence=f"{frm.number}/{sub.number}",
+                                recorded_by=ef_owner,
+                                occurred_at=sub_ts,
+                            )
+                            sub.consent_record = crec
+                            sub.save(update_fields=["consent_record", "updated_at"])
+
+                        if idx == 1:
+                            first_completed_sub = sub
+
+                    for frm in (f_vendor, f_kiosk, f_protected):
+                        frm.submission_count = ElectronicFormSubmission.objects.filter(
+                            tenant=tenant, form=frm
+                        ).exclude(status="draft").count()
+                        frm.save(update_fields=["submission_count", "updated_at"])
+
+                    if first_completed_sub is not None:
+                        run_document_rule(dr1, first_completed_sub, actor=ef_owner, request=None)
+                        run_document_rule(dr2, first_completed_sub, actor=ef_owner, request=None)
 
                 self.stdout.write(self.style.SUCCESS(f"Successfully processed Document Management seeding for '{tenant.slug}'."))
 
