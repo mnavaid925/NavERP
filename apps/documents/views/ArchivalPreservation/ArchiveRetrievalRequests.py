@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Count, F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from apps.core.decorators import tenant_admin_required
@@ -63,6 +64,15 @@ def _record_retrieval_audit(
 
 def _is_tenant_admin(user):
     return bool(user.is_superuser or getattr(user, "is_tenant_admin", False))
+
+
+def _apply_sensitive_headers(response):
+    response["Cache-Control"] = "no-store, private"
+    response["Pragma"] = "no-cache"
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def _check_retrieval_mutable(request, req):
@@ -157,11 +167,7 @@ def archive_retrieval_request_create(request):
                 req.tenant = request.tenant
                 req.requested_by = request.user
                 req.status = "requested"
-                req.legal_hold_checked = DocumentLegalHold.objects.filter(
-                    tenant=request.tenant,
-                    document=req.document,
-                    is_active=True,
-                ).exists()
+                req.legal_hold_checked = False
                 req.save()
                 write_audit_log(
                     request.user,
@@ -207,7 +213,21 @@ def archive_retrieval_request_detail(request, pk):
         ),
     )
     raw_reveal = request.session.pop(REVEAL_SESSION_KEY, None)
-    grant_reveal = raw_reveal if isinstance(raw_reveal, dict) and raw_reveal.get("pk") == req.pk else None
+    grant_reveal = (
+        raw_reveal
+        if isinstance(raw_reveal, dict)
+        and raw_reveal.get("pk") == req.pk
+        and raw_reveal.get("user_id") == request.user.id
+        and raw_reveal.get("tenant_id") == (request.tenant.id if request.tenant else None)
+        else None
+    )
+    active_legal_holds = list(
+        DocumentLegalHold.objects.filter(
+            tenant=request.tenant,
+            document=req.document,
+            is_active=True,
+        ).select_related("placed_by")
+    )
     grant_form = ArchiveGrantIssueForm(
         initial={
             "duration_hours": req.access_duration_hours,
@@ -220,17 +240,21 @@ def archive_retrieval_request_detail(request, pk):
         (is_admin or req.requested_by_id == request.user.id)
         and req.status in ("requested", "pending_approval")
     )
-    return render(
+    response = render(
         request,
         "documents/archival/archive_retrieval_request/detail.html",
         {
             "req": req,
             "grant_form": grant_form,
             "grant_reveal": grant_reveal,
+            "active_legal_holds": active_legal_holds,
             "now": timezone.now(),
             "can_edit_delete": can_edit_delete,
         },
     )
+    if grant_reveal:
+        _apply_sensitive_headers(response)
+    return response
 
 
 @login_required
@@ -301,6 +325,11 @@ def archive_retrieval_request_approve(request, pk):
         if req.status not in ("requested", "pending_approval"):
             messages.error(request, f"Request {req.number} cannot be approved from status '{req.get_status_display()}'.")
             return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
+        active_hold_count = DocumentLegalHold.objects.filter(
+            tenant=request.tenant,
+            document=req.document,
+            is_active=True,
+        ).count()
         req.status = "approved"
         req.approved_by = request.user
         req.approved_at = timezone.now()
@@ -310,10 +339,15 @@ def archive_retrieval_request_approve(request, pk):
             request.user,
             req,
             "update",
-            {"detail": f"Approved archive retrieval request {req.number}."},
+            {"detail": f"Approved archive retrieval request {req.number} (active_hold_count={active_hold_count})."},
             tenant=request.tenant,
         )
-        _record_retrieval_audit(request, req, "workflow_approved", {"request_number": req.number})
+        _record_retrieval_audit(
+            request,
+            req,
+            "workflow_approved",
+            {"request_number": req.number, "active_hold_count": active_hold_count},
+        )
     messages.success(request, f"Retrieval request {req.number} approved.")
     return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
 
@@ -405,7 +439,7 @@ def archive_retrieval_request_issue_grant(request, pk):
     raw_passcode = form.cleaned_data.get("grant_passcode") or secrets.token_urlsafe(12)
     duration_hours = form.cleaned_data.get("duration_hours")
     max_downloads = form.cleaned_data.get("max_downloads")
-    allow_download = form.cleaned_data.get("allow_download")
+    allow_download = form.cleaned_data.get("allow_download") if "allow_download" in form.data else None
 
     with transaction.atomic():
         req = get_object_or_404(
@@ -423,12 +457,6 @@ def archive_retrieval_request_issue_grant(request, pk):
             max_downloads=max_downloads,
             allow_download=allow_download,
         )
-        # L25: Reveal generated token/passcode ONCE via pop-once session key — never messages.
-        request.session[REVEAL_SESSION_KEY] = {
-            "pk": req.pk,
-            "token": req.access_token,
-            "passcode": raw_passcode,
-        }
         write_audit_log(
             request.user,
             req,
@@ -447,6 +475,15 @@ def archive_retrieval_request_issue_grant(request, pk):
             },
         )
 
+    # L25: Reveal generated token/passcode ONCE via pop-once session key after commit — never messages.
+    request.session[REVEAL_SESSION_KEY] = {
+        "pk": req.pk,
+        "user_id": request.user.id,
+        "tenant_id": request.tenant.id if request.tenant else None,
+        "token": req.access_token,
+        "passcode": raw_passcode,
+    }
+
     messages.success(request, f"Temporary access grant issued for {req.number}. Copy the one-time credentials shown below.")
     return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
 
@@ -461,6 +498,9 @@ def archive_retrieval_request_revoke_grant(request, pk):
             .filter(tenant=request.tenant),
             pk=pk,
         )
+        if not (req.is_grant_active and req.revoked_at is None):
+            messages.warning(request, f"No active temporary access grant to revoke on {req.number}.")
+            return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
         req.revoke_grant(request.user)
         write_audit_log(
             request.user,
@@ -475,6 +515,7 @@ def archive_retrieval_request_revoke_grant(request, pk):
     return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
 
 
+@never_cache
 def archive_retrieval_request_grant_view(request, token):
     """Token + passcode gated temporary archive access viewer (deliberately not login_required)."""
     req = get_object_or_404(
@@ -482,17 +523,19 @@ def archive_retrieval_request_grant_view(request, token):
         access_token=token,
     )
     if not req.is_grant_usable:
-        return render(
-            request,
-            "documents/archival/archive_retrieval_request/grant_view.html",
-            {
-                "req": None,
-                "unlocked": False,
-                "error_message": "This temporary archive access grant is expired, revoked, or exhausted.",
-                "package": None,
-                "expired_or_revoked": True,
-            },
-            status=403,
+        return _apply_sensitive_headers(
+            render(
+                request,
+                "documents/archival/archive_retrieval_request/grant_view.html",
+                {
+                    "req": None,
+                    "unlocked": False,
+                    "error_message": "This temporary archive access grant is expired, revoked, or exhausted.",
+                    "package": None,
+                    "expired_or_revoked": True,
+                },
+                status=403,
+            )
         )
 
     error_message = ""
@@ -568,15 +611,17 @@ def archive_retrieval_request_grant_view(request, token):
                 error_message = "Invalid passcode."
                 resp_status = 403
 
-    return render(
-        request,
-        "documents/archival/archive_retrieval_request/grant_view.html",
-        {
-            "req": req if unlocked else None,
-            "unlocked": unlocked,
-            "error_message": error_message,
-            "package": package,
-            "expired_or_revoked": False,
-        },
-        status=resp_status,
+    return _apply_sensitive_headers(
+        render(
+            request,
+            "documents/archival/archive_retrieval_request/grant_view.html",
+            {
+                "req": req if unlocked else None,
+                "unlocked": unlocked,
+                "error_message": error_message,
+                "package": package,
+                "expired_or_revoked": False,
+            },
+            status=resp_status,
+        )
     )
