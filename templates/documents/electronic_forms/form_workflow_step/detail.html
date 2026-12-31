@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ obj.number }} — {{ obj.name }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:form_workflow_step_list' %}">Workflow Steps</a>
+            <span>/</span>
+            <span>{{ obj.number }}</span>
+        </div>
+        <h1 class="page-title flex items-center gap-3 flex-wrap">
+            <span>#{{ obj.step_order }} {{ obj.name }}</span>
+            <span class="badge {{ obj.step_type_badge }}">{{ obj.get_step_type_display }}</span>
+            <span class="badge {{ obj.assignment_mode_badge }}">{{ obj.get_assignment_mode_display }}</span>
+        </h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:electronic_form_detail' obj.form.pk %}" class="btn btn-outline">{{ obj.form.number }}</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:form_workflow_step_edit' obj.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        {% endif %}
+        <a href="{% url 'documents:form_workflow_step_list' %}" class="btn btn-outline">Back to List</a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Step Configuration</span></div>
+            <div class="card-body">
+                <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                    <div><dt class="text-xs text-muted uppercase">Number / Order</dt><dd class="font-mono mt-1">{{ obj.number }} / Order {{ obj.step_order }}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Status</dt><dd class="mt-1">{% if obj.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %} {% if obj.is_required %}<span class="badge badge-info">Required</span>{% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Assignee</dt><dd class="mt-1">{{ obj.assignee_display }}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">SLA Hours</dt><dd class="mt-1">{% if obj.sla_hours %}{{ obj.sla_hours }}h (read-time check only){% else %}—{% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">On Approve</dt><dd class="mt-1">{{ obj.get_on_approve_action_display }}{% if obj.on_approve_target_step %} (&rarr; #{{ obj.on_approve_target_step }}){% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">On Reject</dt><dd class="mt-1">{{ obj.get_on_reject_action_display }}{% if obj.on_reject_target_step %} (&rarr; #{{ obj.on_reject_target_step }}){% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Escalation Target</dt><dd class="mt-1">{% if obj.escalation_user %}{{ obj.escalation_user.get_full_name|default:obj.escalation_user.username }}{% elif obj.escalation_role %}{{ obj.escalation_role.name }}{% else %}—{% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Notification Config (0.12)</dt><dd class="mt-1">{% if obj.notification_template %}{{ obj.notification_template.name }}{% else %}—{% endif %} / {% if obj.notification_rule %}{{ obj.notification_rule.name }}{% else %}—{% endif %}</dd></div>
+                </dl>
+                {% if obj.description %}
+                <div class="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700 text-sm">{{ obj.description }}</div>
+                {% endif %}
+                <div class="mt-4">
+                    <div class="text-xs text-muted uppercase mb-1">Condition JSON</div>
+                    <pre class="text-xs bg-slate-50 dark:bg-slate-900 p-3 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto">{{ obj.condition_json }}</pre>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">All Steps for {{ obj.form.title }}</span></div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Order</th><th>Step</th><th>Type</th><th>Assignee</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {% for sib in sibling_steps %}
+                        <tr {% if sib.pk == obj.pk %}class="bg-blue-50 dark:bg-blue-950/20"{% endif %}>
+                            <td class="font-mono text-xs">{{ sib.step_order }}</td>
+                            <td><a href="{% url 'documents:form_workflow_step_detail' sib.pk %}" class="text-brand hover:underline">{{ sib.name }}</a></td>
+                            <td><span class="badge {{ sib.step_type_badge }}">{{ sib.get_step_type_display }}</span></td>
+                            <td class="text-xs">{{ sib.assignee_display }}</td>
+                            <td>{% if sib.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Reorder &amp; Actions</span></div>
+            <div class="card-body space-y-2">
+                <form method="post" action="{% url 'documents:form_workflow_step_reorder' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="step_id" value="{{ obj.pk }}">
+                    <input type="hidden" name="direction" value="up">
+                    <button type="submit" class="btn btn-outline w-full">Move Up</button>
+                </form>
+                <form method="post" action="{% url 'documents:form_workflow_step_reorder' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="step_id" value="{{ obj.pk }}">
+                    <input type="hidden" name="direction" value="down">
+                    <button type="submit" class="btn btn-outline w-full">Move Down</button>
+                </form>
+                <form method="post" action="{% url 'documents:form_workflow_step_delete' obj.pk %}" onsubmit="return confirm('Delete step {{ obj.number }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger w-full">Delete Step</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
