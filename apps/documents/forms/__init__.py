@@ -115,6 +115,13 @@ from apps.documents.forms.ArchivalPreservation import (
     ArchiveRetrievalRequestForm,
     FormatMigrationJobForm,
 )
+from apps.documents.forms.ElectronicForms import (
+    ElectronicFormForm,
+    ElectronicFormPasscodeForm,
+    ElectronicFormSubmissionForm,
+    FormDocumentRuleForm,
+    FormWorkflowStepForm,
+)
 
 __all__ = [
     "DocumentForm",
@@ -195,4 +202,9 @@ __all__ = [
     "FormatMigrationJobForm",
     "ArchiveRetrievalRequestForm",
     "ArchiveGrantIssueForm",
+    "ElectronicFormForm",
+    "ElectronicFormPasscodeForm",
+    "ElectronicFormSubmissionForm",
+    "FormDocumentRuleForm",
+    "FormWorkflowStepForm",
 ]
