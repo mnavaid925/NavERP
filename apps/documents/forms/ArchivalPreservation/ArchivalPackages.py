@@ -59,7 +59,12 @@ class ArchivalPackageForm(TenantUniqueMixin, TenantModelForm):
         tenant = getattr(self, "tenant", None)
         if tenant is not None:
             self.fields["document"].queryset = Document.objects.filter(tenant=tenant).order_by("number", "title")
-            self.fields["version"].queryset = DocumentVersion.objects.filter(tenant=tenant).select_related("document").order_by("document__number", "-major_number", "-minor_number")
+            self.fields["version"].queryset = (
+                DocumentVersion.objects.filter(tenant=tenant)
+                .select_related("document")
+                .defer("extracted_text")
+                .order_by("document__number", "-major_number", "-minor_number")
+            )
             self.fields["policy"].queryset = ArchivePolicy.objects.filter(tenant=tenant).order_by("code")
             self.fields["storage_volume"].queryset = StorageVolume.objects.filter(tenant=tenant).order_by("name")
             self.fields["original_folder"].queryset = DocumentFolder.objects.filter(tenant=tenant).order_by("path", "name")
