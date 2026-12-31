@@ -1,11 +1,12 @@
+import hashlib
 import json
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Count, Q
-from django.http import HttpResponse
+from django.db.models import Count, Exists, OuterRef, Q
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -25,6 +26,17 @@ from apps.documents.views._common import (
 )
 from apps.documents.views.ArchivalPreservation._audit import record_archival_audit
 
+MAX_FIXITY_FILE_BYTES = 100 * 1024 * 1024  # 100 MB sync cap
+
+
+def _apply_sensitive_headers(response):
+    response["Cache-Control"] = "no-store, private"
+    response["Pragma"] = "no-cache"
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
 
 def _record_dms_audit(request, package, action_type, details=None, is_success=True, failure_reason=""):
     return record_archival_audit(
@@ -41,10 +53,21 @@ def _record_dms_audit(request, package, action_type, details=None, is_success=Tr
 
 @login_required
 def archival_package_list(request):
-    qs = documents_scope(
-        ArchivalPackage.objects.select_related("document", "version", "policy", "storage_volume", "archived_by"),
-        request,
+    hold_exists = DocumentLegalHold.objects.filter(
+        tenant=request.tenant,
+        document_id=OuterRef("document_id"),
+        is_active=True,
     )
+    qs = documents_scope(
+        ArchivalPackage.objects.select_related("document", "version", "storage_volume", "archived_by").defer(
+            "anchor_proof_json",
+            "premis_events_json",
+            "premis_agents_json",
+            "premis_rights_json",
+            "bag_manifest_json",
+        ),
+        request,
+    ).annotate(has_active_hold=Exists(hold_exists))
 
     q = request.GET.get("q", "").strip()
     if q:
@@ -91,9 +114,9 @@ def archival_package_list(request):
         fixity_mismatch_count=Count("id", filter=Q(fixity_status="mismatch")),
         obsolete_risk_count=Count("id", filter=Q(format_risk_level__in=["high", "obsolete"])),
     )
-    page_obj = paginate_queryset(qs, request)
-    volumes = StorageVolume.objects.filter(tenant=request.tenant).order_by("name")
-    policies = ArchivePolicy.objects.filter(tenant=request.tenant).order_by("code")
+    page_obj = paginate_queryset(qs, request, total_count=stats["total_count"] or 0)
+    volumes = StorageVolume.objects.filter(tenant=request.tenant).only("id", "name").order_by("name")
+    policies = ArchivePolicy.objects.filter(tenant=request.tenant).only("id", "code").order_by("code")
 
     return render(
         request,
@@ -134,8 +157,14 @@ def archival_package_create(request):
                 pkg = form.save(commit=False)
                 pkg.tenant = request.tenant
                 pkg.archived_by = request.user
-                pkg.oais_status = "preserved_aip" if pkg.package_type == "aip" else "ingesting_sip"
-                pkg.archived_at = timezone.now() if pkg.oais_status == "preserved_aip" else None
+                if pkg.package_type == "dip":
+                    pkg.oais_status = "disseminated_dip"
+                elif pkg.package_type == "sip":
+                    pkg.oais_status = "ingesting_sip"
+                else:
+                    # AIPs enter validating until live fixity verification / approval completes (I13).
+                    pkg.oais_status = "validating"
+                pkg.archived_at = None
                 pkg.append_premis_event(
                     "ingestion",
                     "success",
@@ -187,21 +216,39 @@ def archival_package_detail(request, pk):
             "vault_locked_by",
         ),
     )
-    migration_jobs = pkg.migration_jobs.select_related("source_version", "target_version", "requested_by").order_by("-created_at")[:10]
-    retrieval_requests = pkg.retrieval_requests.select_related("requested_by", "approved_by").order_by("-requested_at")[:10]
-    active_legal_holds = DocumentLegalHold.objects.filter(
-        tenant=request.tenant,
-        document=pkg.document,
-        is_active=True,
-    ).select_related("placed_by")
-    has_holds = active_legal_holds.exists()
+    migration_jobs = (
+        pkg.migration_jobs.filter(tenant=request.tenant)
+        .select_related("source_version", "target_version", "requested_by")
+        .defer("validation_report_json")
+        .order_by("-created_at")[:10]
+    )
+    retrieval_requests = (
+        pkg.retrieval_requests.filter(tenant=request.tenant)
+        .select_related("requested_by", "approved_by")
+        .defer("passcode_hash", "business_justification", "rejection_reason", "notes")
+        .order_by("-requested_at")[:10]
+    )
+    active_legal_holds = list(
+        DocumentLegalHold.objects.filter(
+            tenant=request.tenant,
+            document=pkg.document,
+            is_active=True,
+        ).select_related("placed_by")
+    )
+    has_holds = bool(active_legal_holds)
     is_admin = bool(request.user.is_superuser or getattr(request.user, "is_tenant_admin", False))
     can_advance_vault_lock = (
         is_admin
         and pkg.worm_mode != "none"
         and pkg.vault_lock_state in ("unlocked", "lock_in_progress")
     )
-    can_delete = not pkg.is_compliance_locked and not has_holds
+    can_delete = not pkg.is_compliance_locked and not has_holds and (
+        is_admin or (not pkg.is_worm_locked and pkg.worm_mode not in ("governance", "compliance"))
+    )
+    can_anchor = is_admin and not pkg.is_compliance_locked and pkg.anchor_status != "anchored"
+    bag_manifest_pretty = json.dumps(pkg.bag_manifest_json, indent=2, sort_keys=True) if pkg.bag_manifest_json else ""
+    premis_agents_pretty = json.dumps(pkg.premis_agents_json, indent=2, sort_keys=True) if pkg.premis_agents_json else ""
+    premis_rights_pretty = json.dumps(pkg.premis_rights_json, indent=2, sort_keys=True) if pkg.premis_rights_json else ""
     return render(
         request,
         "documents/archival/archival_package/detail.html",
@@ -212,6 +259,10 @@ def archival_package_detail(request, pk):
             "active_legal_holds": active_legal_holds,
             "can_advance_vault_lock": can_advance_vault_lock,
             "can_delete": can_delete,
+            "can_anchor": can_anchor,
+            "bag_manifest_pretty": bag_manifest_pretty,
+            "premis_agents_pretty": premis_agents_pretty,
+            "premis_rights_pretty": premis_rights_pretty,
             "anchor_method_choices": [
                 (k, v) for k, v in ArchivalPackage.ANCHOR_METHOD_CHOICES if k != "none"
             ],
@@ -296,6 +347,50 @@ def archival_package_delete(request, pk):
 @login_required
 @require_POST
 def archival_package_verify_fixity(request, pk):
+    pkg_snapshot = documents_object(
+        request,
+        ArchivalPackage,
+        pk,
+        select_related=("document", "version"),
+    )
+    actor_name = request.user.get_full_name() or request.user.username
+    algo_name = ArchivalPackage.HASHLIB_MAP.get(pkg_snapshot.checksum_algorithm)
+    expected = (pkg_snapshot.expected_checksum or "").strip().lower()
+    orig_version_id = pkg_snapshot.version_id
+    orig_algo = pkg_snapshot.checksum_algorithm
+
+    computed = ""
+    if not algo_name or not expected or not orig_version_id or not pkg_snapshot.version.file:
+        status = "unverified"
+        detail = "No readable bitstream file or expected checksum available for live verification."
+    else:
+        try:
+            file_field = pkg_snapshot.version.file
+            if file_field.size and file_field.size > MAX_FIXITY_FILE_BYTES:
+                status = "error"
+                detail = f"Bitstream exceeds {MAX_FIXITY_FILE_BYTES // (1024 * 1024)} MB synchronous fixity verification limit."
+            else:
+                hasher = hashlib.new(algo_name)
+                with file_field.open("rb") as fh:
+                    bytes_read = 0
+                    for chunk in iter(lambda: fh.read(65536), b""):
+                        bytes_read += len(chunk)
+                        if bytes_read > MAX_FIXITY_FILE_BYTES:
+                            raise ValueError("Bitstream exceeded 100 MB synchronous verification cap.")
+                        hasher.update(chunk)
+                computed = hasher.hexdigest().lower()
+        except (FileNotFoundError, OSError, ValueError) as exc:
+            status = "error"
+            detail = f"Failed to read bitstream file: {exc}"
+        else:
+            if computed == expected:
+                status = "valid"
+                detail = f"Live {orig_algo} digest matched expected checksum."
+            else:
+                status = "mismatch"
+                detail = f"Checksum mismatch: expected {expected[:16]}..., got {computed[:16]}..."
+
+    now = timezone.now()
     with transaction.atomic():
         pkg = get_object_or_404(
             ArchivalPackage.objects.select_for_update()
@@ -303,7 +398,32 @@ def archival_package_verify_fixity(request, pk):
             .filter(tenant=request.tenant),
             pk=pk,
         )
-        status = pkg.verify_fixity(actor=request.user)
+        if (
+            pkg.version_id != orig_version_id
+            or pkg.checksum_algorithm != orig_algo
+            or (pkg.expected_checksum or "").strip().lower() != expected
+        ):
+            messages.warning(
+                request,
+                f"Package {pkg.number} changed during fixity verification; please re-run the check.",
+            )
+            return redirect("documents:archival_package_detail", pk=pkg.pk)
+
+        pkg.last_computed_checksum = computed
+        pkg.fixity_status = status
+        pkg.last_fixity_check_at = now
+        pkg.fixity_check_count = (pkg.fixity_check_count or 0) + 1
+        pkg.append_premis_event("fixity_check", status, detail, actor_name=actor_name)
+        pkg.save(
+            update_fields=[
+                "last_computed_checksum",
+                "fixity_status",
+                "last_fixity_check_at",
+                "fixity_check_count",
+                "premis_events_json",
+                "updated_at",
+            ]
+        )
         write_audit_log(
             request.user,
             pkg,
@@ -312,13 +432,18 @@ def archival_package_verify_fixity(request, pk):
             tenant=request.tenant,
         )
         if status == "valid":
-            _record_dms_audit(request, pkg, "fixity_verified", {"package_number": pkg.number, "algorithm": pkg.checksum_algorithm})
+            _record_dms_audit(
+                request,
+                pkg,
+                "fixity_verified",
+                {"package_number": pkg.number, "event": "fixity_verified", "algorithm": pkg.checksum_algorithm},
+            )
         elif status == "mismatch":
             _record_dms_audit(
                 request,
                 pkg,
                 "fixity_mismatch",
-                {"package_number": pkg.number, "algorithm": pkg.checksum_algorithm},
+                {"package_number": pkg.number, "event": "fixity_mismatch", "algorithm": pkg.checksum_algorithm},
                 is_success=False,
                 failure_reason="checksum_mismatch",
             )
@@ -326,8 +451,8 @@ def archival_package_verify_fixity(request, pk):
             _record_dms_audit(
                 request,
                 pkg,
-                "viewed",
-                {"package_number": pkg.number, "fixity_status": status},
+                "fixity_verified",
+                {"package_number": pkg.number, "event": f"fixity_check_{status}", "fixity_status": status},
                 is_success=False,
                 failure_reason=f"fixity_{status}",
             )
@@ -367,8 +492,13 @@ def archival_package_advance_vault_lock(request, pk):
         _record_dms_audit(
             request,
             pkg,
-            "worm_locked",
-            {"package_number": pkg.number, "vault_lock_state": new_state, "worm_mode": pkg.worm_mode},
+            "worm_locked" if new_state == "locked_immutable" else "archived",
+            {
+                "package_number": pkg.number,
+                "event": "vault_lock_completed" if new_state == "locked_immutable" else "vault_lock_initiated",
+                "vault_lock_state": new_state,
+                "worm_mode": pkg.worm_mode,
+            },
         )
 
     messages.success(request, f"Vault lock state for {pkg.number} is now {pkg.get_vault_lock_state_display()}.")
@@ -389,6 +519,12 @@ def archival_package_anchor(request, pk):
             ArchivalPackage.objects.select_for_update().select_related("document").filter(tenant=request.tenant),
             pk=pk,
         )
+        if pkg.anchor_status == "anchored":
+            messages.error(request, f"{pkg.number} is already anchored and cannot be re-anchored.")
+            return redirect("documents:archival_package_detail", pk=pkg.pk)
+        if pkg.is_compliance_locked:
+            messages.error(request, f"{pkg.number} is compliance-locked and its anchor metadata cannot be modified.")
+            return redirect("documents:archival_package_detail", pk=pkg.pk)
         merkle_root = pkg.compute_merkle_root()
         pkg.anchor_method = method
         pkg.anchor_merkle_root = merkle_root
@@ -428,8 +564,13 @@ def archival_package_anchor(request, pk):
         _record_dms_audit(
             request,
             pkg,
-            "worm_locked" if pkg.is_worm_locked else "archived",
-            {"package_number": pkg.number, "anchor_method": method, "anchor_status": pkg.anchor_status},
+            "archived",
+            {
+                "package_number": pkg.number,
+                "event": "cryptographic_anchor",
+                "anchor_method": method,
+                "anchor_status": pkg.anchor_status,
+            },
         )
 
     messages.success(request, f"Anchor metadata recorded for {pkg.number} ({pkg.get_anchor_status_display()}).")
@@ -442,7 +583,7 @@ def archival_package_export_manifest(request, pk):
         request,
         ArchivalPackage,
         pk,
-        select_related=("document", "version", "policy", "storage_volume", "record_declaration"),
+        select_related=("document", "version", "storage_volume"),
     )
     payload = {
         "package_number": pkg.number,
@@ -480,10 +621,17 @@ def archival_package_export_manifest(request, pk):
         "bag_manifest": pkg.bag_manifest_json,
         "exported_at": timezone.now().isoformat(),
     }
+    _record_dms_audit(
+        request,
+        pkg,
+        "downloaded",
+        {"package_number": pkg.number, "event": "manifest_exported"},
+    )
     safe_name = "".join(c for c in pkg.number if c.isalnum() or c in ("-", "_")) or "package"
-    response = HttpResponse(
-        json.dumps(payload, indent=2, sort_keys=True),
+    encoder = json.JSONEncoder(indent=2, sort_keys=True)
+    response = StreamingHttpResponse(
+        encoder.iterencode(payload),
         content_type="application/json",
     )
     response["Content-Disposition"] = f'attachment; filename="{safe_name}-manifest.json"'
-    return response
+    return _apply_sensitive_headers(response)
