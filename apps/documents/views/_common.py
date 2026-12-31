@@ -39,9 +39,12 @@ def safe_parse_date(value):
         return None
 
 
-def paginate_queryset(queryset, request, per_page=15):
+def paginate_queryset(queryset, request, per_page=15, total_count=None):
     """Return a Django Page object for queryset using GET 'page' parameter."""
-    return Paginator(queryset, per_page).get_page(request.GET.get("page"))
+    paginator = Paginator(queryset, per_page)
+    if total_count is not None:
+        paginator.__dict__["count"] = total_count
+    return paginator.get_page(request.GET.get("page"))
 
 
 def parse_int_param(raw):
