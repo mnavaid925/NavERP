@@ -17,6 +17,10 @@
     </div>
 </div>
 
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Metadata-Only Access Grants:</strong> Temporary external grants expose archival package metadata only. The <em>Allow Download</em> flag is stored as policy metadata; no binary file download or document content preview is served in NavERP.
+</div>
+
 <div class="card">
     <div class="card-body">
         <form method="post" class="space-y-6">
@@ -27,16 +31,28 @@
 
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {% for field in form %}
+                {% if field.name == 'allow_download' %}
+                <div class="form-group flex items-end">
+                    <div>
+                        <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="{{ field.id_for_label }}">
+                            {{ field }}
+                            <span>{{ field.label }} (flag only — metadata view)</span>
+                        </label>
+                        {% if field.errors %}<div class="form-error">{{ field.errors }}</div>{% endif %}
+                    </div>
+                </div>
+                {% else %}
                 <div class="form-group {% if field.name == 'business_justification' or field.name == 'notes' %}md:col-span-2 lg:col-span-3{% endif %}">
-                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="req">*</span>{% endif %}</label>
                     {{ field }}
                     {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
                     {% if field.errors %}<div class="form-error">{{ field.errors }}</div>{% endif %}
                 </div>
+                {% endif %}
                 {% endfor %}
             </div>
 
-            <div class="flex gap-3 pt-4 border-t">
+            <div class="flex gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
                 <button type="submit" class="btn btn-primary">
                     <i data-lucide="save"></i>
                     <span>{% if is_edit %}Save Changes{% else %}Submit Request{% endif %}</span>
