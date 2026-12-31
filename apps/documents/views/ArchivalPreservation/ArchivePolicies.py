@@ -21,7 +21,7 @@ from apps.documents.views._common import (
 @login_required
 def archive_policy_list(request):
     qs = documents_scope(
-        ArchivePolicy.objects.select_related("target_volume", "owner", "retention_schedule"),
+        ArchivePolicy.objects.select_related("target_volume").defer("description", "notes"),
         request,
     )
 
@@ -58,8 +58,8 @@ def archive_policy_list(request):
         age_trigger_count=Count("id", filter=Q(trigger_type__startswith="age_")),
         worm_compliance_count=Count("id", filter=Q(default_worm_mode="compliance")),
     )
-    page_obj = paginate_queryset(qs, request)
-    volumes = StorageVolume.objects.filter(tenant=request.tenant).order_by("name")
+    page_obj = paginate_queryset(qs, request, total_count=stats["total_count"] or 0)
+    volumes = StorageVolume.objects.filter(tenant=request.tenant).only("id", "name").order_by("name")
 
     return render(
         request,
@@ -127,9 +127,19 @@ def archive_policy_detail(request, pk):
             "department",
         ),
     )
-    packages = policy.archival_packages.select_related("document", "storage_volume").order_by("-created_at")[:10]
-    migration_jobs = policy.migration_jobs.select_related("document", "source_version").order_by("-created_at")[:10]
-    eligible_preview_count = policy.get_eligible_documents().count()
+    packages = (
+        policy.archival_packages.filter(tenant=request.tenant)
+        .select_related("document", "storage_volume")
+        .defer("anchor_proof_json", "premis_events_json", "premis_agents_json", "premis_rights_json", "bag_manifest_json")
+        .order_by("-created_at")[:10]
+    )
+    migration_jobs = (
+        policy.migration_jobs.filter(tenant=request.tenant)
+        .select_related("document", "source_version")
+        .defer("validation_report_json")
+        .order_by("-created_at")[:10]
+    )
+    eligible_preview_count = policy.get_eligible_documents(include_preview_data=False).count()
     return render(
         request,
         "documents/archival/archive_policy/detail.html",
@@ -196,10 +206,14 @@ def archive_policy_preview(request, pk):
         pk,
         select_related=("target_volume", "target_folder", "department"),
     )
-    qs = policy.get_eligible_documents()
-    total_eligible = qs.count()
-    on_hold_count = qs.filter(has_active_hold=True).count()
-    page_obj = paginate_queryset(qs, request, per_page=20)
+    qs = policy.get_eligible_documents(include_preview_data=True)
+    agg = qs.aggregate(
+        total_eligible=Count("id"),
+        on_hold_count=Count("id", filter=Q(has_active_hold=True)),
+    )
+    total_eligible = agg["total_eligible"] or 0
+    on_hold_count = agg["on_hold_count"] or 0
+    page_obj = paginate_queryset(qs, request, per_page=20, total_count=total_eligible)
     return render(
         request,
         "documents/archival/archive_policy/preview.html",
