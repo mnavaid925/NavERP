@@ -14,6 +14,7 @@ from apps.documents.forms.ArchivalPreservation.ArchiveRetrievalRequests import (
     ArchiveGrantIssueForm,
     ArchiveRetrievalRequestForm,
 )
+from apps.documents.models.ArchivalPreservation.ArchivalPackages import ArchivalPackage
 from apps.documents.models.ArchivalPreservation.ArchiveRetrievalRequests import (
     ArchiveRetrievalRequest,
 )
@@ -287,11 +288,18 @@ def archive_retrieval_request_reject(request, pk):
         if req.status not in ("requested", "pending_approval", "approved"):
             messages.error(request, f"Request {req.number} cannot be rejected from status '{req.get_status_display()}'.")
             return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
+        now = timezone.now()
+        update_fields = ["status", "rejection_reason", "approved_by", "approved_at", "updated_at"]
         req.status = "rejected"
         req.rejection_reason = reason
         req.approved_by = request.user
-        req.approved_at = timezone.now()
-        req.save(update_fields=["status", "rejection_reason", "approved_by", "approved_at", "updated_at"])
+        req.approved_at = now
+        if req.is_grant_active:
+            req.is_grant_active = False
+            req.revoked_by = request.user
+            req.revoked_at = now
+            update_fields.extend(["is_grant_active", "revoked_by", "revoked_at"])
+        req.save(update_fields=update_fields)
         write_audit_log(
             request.user,
             req,
@@ -452,13 +460,19 @@ def archive_retrieval_request_grant_view(request, token):
         if req.check_passcode(raw_passcode):
             now = timezone.now()
             with transaction.atomic():
+                eligible_pkg_ids = ArchivalPackage.objects.filter(
+                    tenant_id=req.tenant_id,
+                ).exclude(
+                    oais_status__in=("quarantined", "destroyed"),
+                ).values("pk")
                 updated = ArchiveRetrievalRequest.objects.filter(
                     pk=req.pk,
+                    status__in=ArchiveRetrievalRequest.USABLE_GRANT_STATUSES,
                     is_grant_active=True,
                     revoked_at__isnull=True,
+                    grant_expires_at__gt=now,
                     download_count__lt=F("max_downloads"),
-                ).filter(
-                    Q(grant_expires_at__isnull=True) | Q(grant_expires_at__gt=now)
+                    archival_package_id__in=eligible_pkg_ids,
                 ).update(
                     download_count=F("download_count") + 1,
                     last_accessed_at=now,
