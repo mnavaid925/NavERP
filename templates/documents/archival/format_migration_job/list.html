@@ -160,15 +160,19 @@
                                 <a href="{% url 'documents:format_migration_job_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
                                     <i data-lucide="eye"></i>
                                 </a>
+                                {% if item.job_status == 'queued' or item.job_status == 'running' %}
+                                {% if is_admin or item.requested_by_id == user.id %}
                                 <a href="{% url 'documents:format_migration_job_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
                                     <i data-lucide="pencil"></i>
                                 </a>
-                                <form method="post" action="{% url 'documents:format_migration_job_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete migration job {{ item.number }}?');">
+                                <form method="post" action="{% url 'documents:format_migration_job_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete migration job {{ item.number|escapejs }}?');">
                                     {% csrf_token %}
                                     <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
+                                {% endif %}
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
