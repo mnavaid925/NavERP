@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ obj.number }} — Form Submission — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:electronic_form_submission_list' %}">Submissions</a>
+            <span>/</span>
+            <span>{{ obj.number }}</span>
+        </div>
+        <h1 class="page-title flex items-center gap-3 flex-wrap">
+            <span>{{ obj.number }}</span>
+            <span class="badge {{ obj.status_badge }}">{{ obj.get_status_display }}</span>
+            <span class="badge {{ obj.channel_badge }}">{{ obj.get_submission_channel_display }}</span>
+            <span class="badge {{ obj.validation_status_badge }}">{{ obj.get_validation_status_display }}</span>
+            {% if is_step_overdue %}<span class="badge badge-red">SLA Overdue</span>{% endif %}
+        </h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:electronic_form_detail' obj.form.pk %}" class="btn btn-outline">{{ obj.form.number }}</a>
+        <a href="{% url 'documents:electronic_form_submission_edit' obj.pk %}" class="btn btn-outline">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_submission_list' %}" class="btn btn-outline">Back to List</a>
+    </div>
+</div>
+
+{% if resume_token_once %}
+<div class="mb-6 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+    <strong>Draft Resume Token (shown once — copy now):</strong>
+    <div class="mt-2 font-mono text-xs break-all select-all p-2 rounded bg-white dark:bg-slate-900 border border-amber-200">{{ resume_token_once }}</div>
+</div>
+{% endif %}
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
+    <strong>Honesty Notice:</strong> Generated documents emit HTML, Markdown, plain text, or JSON snapshots (no binary PDF/DOCX renderer is installed). Step SLA overdue flags are evaluated at page load (no background escalation daemon), and outbound email/SMS notification rules record configuration only (0.12).
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Submission Metadata &amp; Integrity</span></div>
+            <div class="card-body">
+                <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Form / Version Snapshot</dt>
+                        <dd class="mt-1"><a href="{% url 'documents:electronic_form_detail' obj.form.pk %}" class="text-brand hover:underline">{{ obj.form.title }}</a> <span class="font-mono text-xs">(v{{ obj.form_version_snapshot }})</span></dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Submitter</dt>
+                        <dd class="mt-1">
+                            {{ obj.submitter_display }}
+                            {% if obj.submitter_email %}<div class="text-xs text-muted">{{ obj.submitter_email }}</div>{% endif %}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Related Party</dt>
+                        <dd class="mt-1">{% if obj.submitter_party %}{{ obj.submitter_party.name }}{% else %}—{% endif %}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Response Time</dt>
+                        <dd class="mt-1 font-mono text-xs">{% if obj.completion_seconds is not None %}{{ obj.completion_seconds }}s{% else %}—{% endif %}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Field Completion</dt>
+                        <dd class="mt-1 font-mono text-xs">{% if obj.field_completion_pct is not None %}{{ obj.field_completion_pct }}% ({{ obj.answered_fields_count }}/{{ obj.total_visible_fields }}){% else %}—{% endif %}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Payload Integrity (SHA-256)</dt>
+                        <dd class="mt-1">
+                            {% if integrity_valid is True %}
+                            <span class="badge badge-green">Verified</span>
+                            {% elif integrity_valid is False %}
+                            <span class="badge badge-red">Mismatch</span>
+                            {% else %}
+                            <span class="badge badge-slate">Unsealed (Draft)</span>
+                            {% endif %}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Submitted At</dt>
+                        <dd class="mt-1 text-xs">{% if obj.submitted_at %}{{ obj.submitted_at|date:"Y-m-d H:i:s" }}{% else %}—{% endif %}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Consent Proof</dt>
+                        <dd class="mt-1 text-xs">
+                            {% if obj.consent_captured %}<span class="badge badge-green">Captured</span>{% else %}<span class="badge badge-slate">Not Captured</span>{% endif %}
+                            {% if obj.consent_record %}<span class="text-muted ml-1">(#{{ obj.consent_record.pk }})</span>{% endif %}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted uppercase">Offline Client / Kiosk</dt>
+                        <dd class="mt-1 text-xs font-mono">
+                            {{ obj.offline_client_id|default:"—" }}
+                            {% if obj.kiosk_device %}<div class="text-muted">{{ obj.kiosk_device.device_name }}</div>{% endif %}
+                        </dd>
+                    </div>
+                </dl>
+                {% if obj.submission_hash %}
+                <div class="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
+                    <div class="text-xs text-muted uppercase">SHA-256 Hash</div>
+                    <div class="font-mono text-xs break-all mt-1">{{ obj.submission_hash }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if validation_errors %}
+        <div class="card border-red-200 dark:border-red-800">
+            <div class="card-header"><span class="font-semibold text-red-700 dark:text-red-300">Validation Errors ({{ validation_errors|length }})</span></div>
+            <div class="card-body">
+                <ul class="list-disc pl-5 text-sm text-red-700 dark:text-red-300 space-y-1">
+                    {% for err in validation_errors %}
+                    <li><strong>{{ err.field }}:</strong> {{ err.message }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Response Payload (Schema Snapshot v{{ obj.form_version_snapshot }})</span></div>
+            {% if response_items %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Field</th><th>Key</th><th>Value</th><th>State</th></tr></thead>
+                    <tbody>
+                        {% for item in response_items %}
+                        <tr>
+                            <td class="font-medium text-sm">{{ item.label }}</td>
+                            <td class="font-mono text-xs text-muted">{{ item.key }}</td>
+                            <td class="text-sm break-words">{% if item.value %}{{ item.value }}{% else %}—{% endif %}</td>
+                            <td>
+                                {% if item.skipped %}<span class="badge badge-muted">Skipped</span>{% else %}<span class="badge badge-info">Shown</span>{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="card-body text-sm text-muted">No response values recorded.</div>
+            {% endif %}
+        </div>
+
+        {% if computed_items %}
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Computed Values</span></div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Key</th><th>Computed Value</th></tr></thead>
+                    <tbody>
+                        {% for c in computed_items %}
+                        <tr>
+                            <td class="font-mono text-xs">{{ c.key }}</td>
+                            <td class="font-mono text-sm">{{ c.value }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Workflow Step History</span></div>
+            {% if step_history %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Step</th><th>Action</th><th>Actor</th><th>Comment</th><th>Timestamp</th></tr></thead>
+                    <tbody>
+                        {% for entry in step_history %}
+                        <tr>
+                            <td class="text-sm">{{ entry.step_name|default:"—" }} <span class="text-xs text-muted">(#{{ entry.step_order|default:0 }})</span></td>
+                            <td><span class="badge badge-info">{{ entry.action|default:"—" }}</span></td>
+                            <td class="text-xs">{{ entry.actor|default:"—" }}</td>
+                            <td class="text-xs">{{ entry.comment|default:"—" }}</td>
+                            <td class="font-mono text-xs">{{ entry.at|default:entry.entered_at|default:"—" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="card-body text-sm text-muted">No workflow steps recorded for this submission.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Generated DMS Artifacts</span></div>
+            <div class="card-body space-y-2 text-sm">
+                <div><span class="text-xs text-muted uppercase">Draft:</span> {% if obj.generated_draft %}<a href="{% url 'documents:draft_detail' obj.generated_draft.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.generated_draft.number }}</a>{% else %}—{% endif %}</div>
+                <div><span class="text-xs text-muted uppercase">Document:</span> {% if obj.generated_document %}<a href="{% url 'documents:document_detail' obj.generated_document.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.generated_document.number }}</a>{% else %}—{% endif %}</div>
+                <div><span class="text-xs text-muted uppercase">Approval WF:</span> {% if obj.approval_workflow %}<a href="{% url 'documents:workflow_detail' obj.approval_workflow.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.approval_workflow.number }}</a>{% else %}—{% endif %}</div>
+                <div><span class="text-xs text-muted uppercase">BPM Instance:</span> {% if obj.process_instance %}<a href="{% url 'documents:process_instance_detail' obj.process_instance.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.process_instance.number }}</a>{% else %}—{% endif %}</div>
+                <div><span class="text-xs text-muted uppercase">Record Decl:</span> {% if obj.record_declaration %}<a href="{% url 'documents:record_declaration_detail' obj.record_declaration.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.record_declaration.number }}</a>{% else %}—{% endif %}</div>
+                {% if obj.uploaded_attachment %}
+                <div class="pt-2 border-t border-slate-200 dark:border-slate-700">
+                    <div class="text-xs text-muted uppercase">Attachment</div>
+                    <div class="text-xs font-mono break-all mt-1">{{ obj.uploaded_attachment.name }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if active_step %}
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Active Workflow Step</span></div>
+            <div class="card-body text-sm space-y-1">
+                <div class="font-medium">{{ active_step.name }} (#{{ active_step.step_order }})</div>
+                <div><span class="badge {{ active_step.step_type_badge }}">{{ active_step.get_step_type_display }}</span></div>
+                <div class="text-xs text-muted">Assignment: {{ active_step.get_assignment_mode_display }}</div>
+                {% if active_step.sla_hours %}<div class="text-xs text-muted">SLA: {{ active_step.sla_hours }}h</div>{% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if step_actions %}
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Workflow Decision</span></div>
+            <div class="card-body space-y-3">
+                <form method="post" action="{% url 'documents:electronic_form_submission_step_action' obj.pk %}" class="space-y-3">
+                    {% csrf_token %}
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="id_decision_comment">Comment</label>
+                        <textarea id="id_decision_comment" name="comment" rows="2" class="form-textarea w-full text-sm" placeholder="Optional review notes..."></textarea>
+                    </div>
+                    <div class="flex flex-col gap-2">
+                        {% for action_val, action_label, btn_cls in step_actions %}
+                        <button type="submit" name="decision" value="{{ action_val }}" class="btn {{ btn_cls }} w-full">{{ action_label }}</button>
+                        {% endfor %}
+                    </div>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Run Document Rule</span></div>
+            <div class="card-body space-y-2">
+                {% if doc_rules %}
+                <form method="post" action="{% url 'documents:electronic_form_submission_generate_doc' obj.pk %}" class="space-y-2">
+                    {% csrf_token %}
+                    <label class="form-label" for="id_rule_id">Rule</label>
+                    <select id="id_rule_id" name="rule_id" class="form-select w-full">
+                        <option value="">All active matching rules</option>
+                        {% for rule in doc_rules %}
+                        <option value="{{ rule.pk }}">{{ rule.number }} — {{ rule.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-outline w-full">
+                        <i data-lucide="file-output"></i>
+                        <span>Generate Document</span>
+                    </button>
+                </form>
+                <div class="text-xs text-muted">{{ matching_rules|length }} rule(s) currently match this payload.</div>
+                {% else %}
+                <div class="text-xs text-muted">No active document generation rules for this form.</div>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <div class="card">
+            <div class="card-body">
+                <form method="post" action="{% url 'documents:electronic_form_submission_delete' obj.pk %}" onsubmit="return confirm('Delete submission {{ obj.number }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger w-full">Delete Submission</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
