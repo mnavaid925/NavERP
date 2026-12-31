@@ -90,8 +90,7 @@ def archive_retrieval_request_list(request):
             "archival_package",
             "document",
             "requested_by",
-            "approved_by",
-        ),
+        ).defer("passcode_hash", "business_justification", "rejection_reason", "notes"),
         request,
     )
 
@@ -132,7 +131,7 @@ def archive_retrieval_request_list(request):
             filter=Q(status="ready", re_archive_due_at__lt=now),
         ),
     )
-    page_obj = paginate_queryset(qs, request)
+    page_obj = paginate_queryset(qs, request, total_count=stats["total_count"] or 0)
 
     return render(
         request,
@@ -422,7 +421,7 @@ def archive_retrieval_request_mark_ready(request, pk):
             request,
             req,
             "rehydration_requested",
-            {"request_number": req.number, "status": "ready"},
+            {"request_number": req.number, "event": "rehydration_ready", "status": "ready"},
         )
     messages.success(request, f"Retrieval request {req.number} marked Ready.")
     return redirect("documents:archive_retrieval_request_detail", pk=req.pk)
