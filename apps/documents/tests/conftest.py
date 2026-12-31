@@ -54,6 +54,10 @@ from apps.documents.models.MobileDocumentAccess.MobileDevices import MobileDevic
 from apps.documents.models.MobileDocumentAccess.MobileCaptureJobs import MobileCaptureJob
 from apps.documents.models.MobileDocumentAccess.MobileApprovalActions import MobileApprovalAction
 from apps.documents.models.MobileDocumentAccess.MobileNotifications import MobileNotification
+from apps.documents.models.ArchivalPreservation.ArchivePolicies import ArchivePolicy
+from apps.documents.models.ArchivalPreservation.ArchivalPackages import ArchivalPackage
+from apps.documents.models.ArchivalPreservation.FormatMigrationJobs import FormatMigrationJob
+from apps.documents.models.ArchivalPreservation.ArchiveRetrievalRequests import ArchiveRetrievalRequest
 from apps.core.models import OrgUnit
 
 
@@ -1117,6 +1121,256 @@ def mobile_notification(db, tenant_a, admin_user, mobile_device, document):
         recipient=admin_user,
         document=document,
     )
+
+
+# ===== 13.14 Archival & Long-Term Preservation =====
+
+
+@pytest.fixture
+def archival_preservation_policy(db, tenant_a, admin_user, storage_volume, document_folder):
+    """Fixture providing an active age_modified ArchivePolicy in tenant_a."""
+    obj = ArchivePolicy(
+        tenant=tenant_a,
+        name="13.14 Age Modified Archive Policy",
+        code="ARCH-T1314-AGE",
+        description="Archives documents modified over 30 days ago.",
+        trigger_type="age_modified",
+        age_threshold_days=30,
+        target_folder=document_folder,
+        target_document_type="all",
+        min_classification="public",
+        target_volume=storage_volume,
+        default_target_format="pdf_a_2b",
+        default_package_format="bagit",
+        default_worm_mode="governance",
+        default_worm_retention_years=7,
+        cooldown_days=120,
+        fixity_check_interval_days=90,
+        is_active=True,
+        priority=10,
+        owner=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def archival_preservation_package(db, tenant_a, admin_user, document, document_version, archival_preservation_policy, storage_volume):
+    """Fixture providing an unlocked governance ArchivalPackage in tenant_a."""
+    obj = ArchivalPackage(
+        tenant=tenant_a,
+        title="13.14 Test Governance AIP",
+        document=document,
+        version=document_version,
+        policy=archival_preservation_policy,
+        storage_volume=storage_volume,
+        package_type="aip",
+        package_format="bagit",
+        oais_status="preserved_aip",
+        storage_location="cold/test/gov-aip",
+        archive_size_bytes=2048,
+        detected_mime_type="application/pdf",
+        pronom_puid="fmt/477",
+        preservation_format="pdf_a_2b",
+        format_risk_level="low",
+        checksum_algorithm="sha256",
+        expected_checksum="a" * 64,
+        worm_mode="governance",
+        vault_lock_state="unlocked",
+        archived_by=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def archival_preservation_locked_package(db, tenant_a, admin_user, document, document_version, archival_preservation_policy, storage_volume):
+    """Fixture providing a compliance-locked immutable ArchivalPackage in tenant_a."""
+    from datetime import timedelta
+    from django.utils import timezone
+
+    obj = ArchivalPackage(
+        tenant=tenant_a,
+        title="13.14 Compliance Locked AIP",
+        document=document,
+        version=document_version,
+        policy=archival_preservation_policy,
+        storage_volume=storage_volume,
+        package_type="aip",
+        package_format="bagit",
+        oais_status="preserved_aip",
+        storage_location="glacier/test/comp-aip",
+        archive_size_bytes=4096,
+        pronom_puid="fmt/477",
+        preservation_format="pdf_a_2b",
+        format_risk_level="low",
+        checksum_algorithm="sha256",
+        expected_checksum="b" * 64,
+        worm_mode="compliance",
+        worm_retain_until=timezone.now().date() + timedelta(days=365 * 7),
+        vault_lock_state="unlocked",
+        archived_by=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    obj.advance_vault_lock(admin_user)
+    obj.advance_vault_lock(admin_user)
+    return obj
+
+
+@pytest.fixture
+def archival_preservation_migration_job(db, tenant_a, admin_user, document, document_version, archival_preservation_package, archival_preservation_policy):
+    """Fixture providing a queued FormatMigrationJob in tenant_a."""
+    obj = FormatMigrationJob(
+        tenant=tenant_a,
+        document=document,
+        source_version=document_version,
+        archival_package=archival_preservation_package,
+        policy=archival_preservation_policy,
+        migration_type="pdf_a_conversion",
+        job_status="queued",
+        source_format="DOCX",
+        source_pronom_puid="fmt/412",
+        target_format="pdf_a_2b",
+        target_pronom_puid="fmt/477",
+        keep_original_bitstream=True,
+        conversion_engine="manual_upload",
+        validation_status="not_validated",
+        requested_by=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def archival_preservation_retrieval_request(db, tenant_a, admin_user, document, archival_preservation_package):
+    """Fixture providing a requested ArchiveRetrievalRequest in tenant_a."""
+    from decimal import Decimal
+
+    obj = ArchiveRetrievalRequest(
+        tenant=tenant_a,
+        title="13.14 Test Retrieval Request",
+        archival_package=archival_preservation_package,
+        document=document,
+        request_type="temporary_rehydration",
+        retrieval_tier="standard",
+        estimated_sla_hours=Decimal("12.00"),
+        status="requested",
+        business_justification="Audit inspection of archived package.",
+        access_duration_hours=72,
+        max_downloads=5,
+        requested_by=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def archival_preservation_grant_request(db, tenant_a, admin_user, document, archival_preservation_package):
+    """Fixture providing an approved ready ArchiveRetrievalRequest with active grant in tenant_a."""
+    from django.utils import timezone
+
+    obj = ArchiveRetrievalRequest(
+        tenant=tenant_a,
+        title="13.14 Active Grant Request",
+        archival_package=archival_preservation_package,
+        document=document,
+        request_type="external_access_grant",
+        retrieval_tier="expedited",
+        status="approved",
+        business_justification="External counsel review grant.",
+        access_duration_hours=48,
+        max_downloads=3,
+        allow_download=True,
+        requested_by=admin_user,
+        approved_by=admin_user,
+        approved_at=timezone.now(),
+        recipient_name="External Counsel",
+        recipient_email="counsel@example.com",
+    )
+    obj.full_clean()
+    obj.mark_ready()
+    obj.issue_grant("StrongPasscode123!", duration_hours=48, max_downloads=3, allow_download=True)
+    obj._raw_passcode = "StrongPasscode123!"
+    return obj
+
+
+@pytest.fixture
+def archival_preservation_tenant_b_bundle(db, tenant_b, admin_b):
+    """Fixture providing isolated Tenant B 13.14 records for cross-tenant IDOR testing."""
+    doc_b = Document.objects.create(
+        tenant=tenant_b,
+        title="Tenant B Secret Document",
+        document_type="contract",
+        classification="restricted",
+        status="published",
+        owner=admin_b,
+    )
+    ver_b = DocumentVersion.objects.create(
+        tenant=tenant_b,
+        document=doc_b,
+        version_label="1.0",
+        major_number=1,
+        minor_number=0,
+        author=admin_b,
+    )
+    pol_b = ArchivePolicy(
+        tenant=tenant_b,
+        name="Tenant B Policy",
+        code="ARCH-B-01",
+        trigger_type="manual",
+        target_document_type="all",
+        min_classification="public",
+        owner=admin_b,
+    )
+    pol_b.full_clean()
+    pol_b.save()
+    pkg_b = ArchivalPackage(
+        tenant=tenant_b,
+        title="Tenant B Secret AIP",
+        document=doc_b,
+        version=ver_b,
+        policy=pol_b,
+        package_type="aip",
+        oais_status="preserved_aip",
+        checksum_algorithm="sha256",
+        expected_checksum="f" * 64,
+        archived_by=admin_b,
+    )
+    pkg_b.full_clean()
+    pkg_b.save()
+    mig_b = FormatMigrationJob(
+        tenant=tenant_b,
+        document=doc_b,
+        source_version=ver_b,
+        archival_package=pkg_b,
+        policy=pol_b,
+        requested_by=admin_b,
+    )
+    mig_b.full_clean()
+    mig_b.save()
+    ret_b = ArchiveRetrievalRequest(
+        tenant=tenant_b,
+        title="Tenant B Retrieval",
+        archival_package=pkg_b,
+        document=doc_b,
+        business_justification="Tenant B internal review.",
+        requested_by=admin_b,
+    )
+    ret_b.full_clean()
+    ret_b.save()
+    return {
+        "document": doc_b,
+        "version": ver_b,
+        "policy": pol_b,
+        "package": pkg_b,
+        "migration": mig_b,
+        "retrieval": ret_b,
+    }
 
 
 
