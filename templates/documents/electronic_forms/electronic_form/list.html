@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Electronic Forms &amp; Data Capture — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <span>Electronic Forms</span>
+        </div>
+        <h1 class="page-title">Electronic Forms &amp; Data Capture</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:electronic_form_submission_list' %}" class="btn btn-outline">
+            <i data-lucide="inbox"></i>
+            <span>Submissions</span>
+        </a>
+        <a href="{% url 'documents:form_approval_inbox' %}" class="btn btn-outline">
+            <i data-lucide="check-square"></i>
+            <span>Approval Inbox</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_analytics' %}" class="btn btn-outline">
+            <i data-lucide="bar-chart-3"></i>
+            <span>Analytics</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Form</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Note:</strong> Forms capture structured submissions via authenticated web, mobile-responsive, and kiosk intake screens. Anonymous public intake is disabled by default per form and gated by an unguessable token, optional passcode, submission cap, and per-hour rate limit. Native Service Worker offline sync, external CAPTCHA, and outbound email/SMS dispatch are not active in this build.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="file-text"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.total|default:0 }}</div>
+            <div class="stat-label">Total Forms</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.published|default:0 }}</div>
+            <div class="stat-label">Published</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="file-edit"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.draft|default:0 }}</div>
+            <div class="stat-label">Drafts</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="tablet"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.kiosk_enabled|default:0 }}</div>
+            <div class="stat-label">Kiosk Ready</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="send"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.total_submissions|default:0 }}</div>
+            <div class="stat-label">Submissions</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Title, slug, DFRM-..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_category">Category</label>
+                <select id="id_category" name="category" class="form-select w-full">
+                    <option value="">All Categories</option>
+                    {% for val, label in category_choices %}
+                    <option value="{{ val }}" {% if category == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_department">Department</label>
+                <select id="id_department" name="department" class="form-select w-full">
+                    <option value="">All Departments</option>
+                    {% for dept in departments %}
+                    <option value="{{ dept.pk }}" {% if department == dept.pk|stringformat:"d" %}selected{% endif %}>{{ dept.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:electronic_form_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <span class="font-semibold">Form Definitions ({{ total_count }})</span>
+        <div class="flex gap-2">
+            <a href="{% url 'documents:form_document_rule_list' %}" class="btn btn-outline text-xs">Doc Rules</a>
+            <a href="{% url 'documents:form_workflow_step_list' %}" class="btn btn-outline text-xs">Workflow Steps</a>
+        </div>
+    </div>
+    {% if forms_list %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Version</th>
+                    <th>Channels</th>
+                    <th class="text-right">Submissions</th>
+                    <th>Department</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in forms_list %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        <a href="{% url 'documents:electronic_form_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a>
+                    </td>
+                    <td>
+                        <div class="font-medium">{{ item.title }}</div>
+                        <div class="text-xs text-muted">{{ item.slug }}</div>
+                    </td>
+                    <td><span class="badge {{ item.category_badge }}">{{ item.get_category_display }}</span></td>
+                    <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                    <td class="font-mono text-xs">v{{ item.version_number }}</td>
+                    <td class="text-xs">
+                        {% if item.allow_web_intake %}<span class="badge badge-info">Web</span>{% endif %}
+                        {% if item.allow_mobile_intake %}<span class="badge badge-slate">Mobile</span>{% endif %}
+                        {% if item.allow_kiosk_mode %}<span class="badge badge-amber">Kiosk</span>{% endif %}
+                        {% if item.allow_anonymous_public %}<span class="badge badge-green">Public</span>{% endif %}
+                    </td>
+                    <td class="text-right font-mono text-xs">{{ item.submission_count }}</td>
+                    <td class="text-sm">{% if item.department %}{{ item.department.name }}{% else %}—{% endif %}</td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:electronic_form_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:electronic_form_builder' item.pk %}" class="btn btn-icon" title="Designer"><i data-lucide="layout-template"></i></a>
+                            <a href="{% url 'documents:electronic_form_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
+                            {% if user.is_superuser or user.is_tenant_admin %}
+                            <form method="post" action="{% url 'documents:electronic_form_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete form {{ item.number }} and its rules/submissions?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        <div class="flex gap-2">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&category={{ category|urlencode }}&department={{ department|urlencode }}" class="btn btn-outline">Prev</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&category={{ category|urlencode }}&department={{ department|urlencode }}" class="btn btn-outline">Next</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="file-plus-2"></i>
+        <p>No electronic forms match the current filters.</p>
+        <a href="{% url 'documents:electronic_form_create' %}" class="btn btn-primary mt-2">Create First Form</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
