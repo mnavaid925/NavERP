@@ -37,10 +37,10 @@ class ArchiveRetrievalRequestForm(TenantUniqueMixin, TenantModelForm):
             "title": forms.TextInput(attrs={"class": "form-input w-full"}),
             "estimated_sla_hours": forms.NumberInput(attrs={"class": "form-input w-full", "step": "0.25", "min": "0"}),
             "business_justification": forms.Textarea(attrs={"class": "form-textarea w-full", "rows": 3}),
-            "access_duration_hours": forms.NumberInput(attrs={"class": "form-input w-full", "min": "1"}),
+            "access_duration_hours": forms.NumberInput(attrs={"class": "form-input w-full", "min": "1", "max": "720"}),
             "recipient_name": forms.TextInput(attrs={"class": "form-input w-full"}),
             "recipient_email": forms.EmailInput(attrs={"class": "form-input w-full"}),
-            "max_downloads": forms.NumberInput(attrs={"class": "form-input w-full", "min": "1"}),
+            "max_downloads": forms.NumberInput(attrs={"class": "form-input w-full", "min": "1", "max": "100"}),
             "notes": forms.Textarea(attrs={"class": "form-textarea w-full", "rows": 2}),
         }
 
@@ -53,6 +53,18 @@ class ArchiveRetrievalRequestForm(TenantUniqueMixin, TenantModelForm):
             self.fields["target_volume"].queryset = StorageVolume.objects.filter(tenant=tenant).order_by("name")
             self.fields["recipient_party"].queryset = Party.objects.filter(tenant=tenant).order_by("name")
             self.fields["core_restore_record"].queryset = RestoreRecord.objects.filter(tenant=tenant).order_by("-created_at")
+
+    def clean_access_duration_hours(self):
+        hours = self.cleaned_data.get("access_duration_hours")
+        if hours is not None and not (1 <= hours <= 720):
+            raise forms.ValidationError("Access duration must be between 1 and 720 hours.")
+        return hours
+
+    def clean_max_downloads(self):
+        max_dl = self.cleaned_data.get("max_downloads")
+        if max_dl is not None and not (1 <= max_dl <= 100):
+            raise forms.ValidationError("Maximum downloads must be between 1 and 100.")
+        return max_dl
 
     def clean(self):
         cleaned = super().clean()
