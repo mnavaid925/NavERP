@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -32,6 +33,17 @@ def _record_migration_audit(request, job, action_type, details=None, is_success=
         user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:500],
         details_json=details or {},
     )
+
+
+def _is_tenant_admin(user):
+    return bool(user.is_superuser or getattr(user, "is_tenant_admin", False))
+
+
+def _check_job_mutable(request, job):
+    if not _is_tenant_admin(request.user) and job.requested_by_id != request.user.id:
+        raise PermissionDenied("Only the requester or a tenant administrator can modify this migration job.")
+    if job.job_status not in ("queued", "running"):
+        raise PermissionDenied("Only queued or running migration jobs can be modified or deleted.")
 
 
 @login_required
@@ -105,6 +117,7 @@ def format_migration_job_list(request):
             "migration_type": migration_type,
             "validation_status": validation_status,
             "target_format": target_format,
+            "is_admin": _is_tenant_admin(request.user),
         },
     )
 
@@ -155,6 +168,10 @@ def format_migration_job_detail(request, pk):
     )
     can_complete = job.job_status in ("queued", "running")
     can_cancel = job.job_status in ("queued", "running")
+    can_edit_delete = (
+        (_is_tenant_admin(request.user) or job.requested_by_id == request.user.id)
+        and job.job_status in ("queued", "running")
+    )
     return render(
         request,
         "documents/archival/format_migration_job/detail.html",
@@ -162,6 +179,7 @@ def format_migration_job_detail(request, pk):
             "job": job,
             "can_complete": can_complete,
             "can_cancel": can_cancel,
+            "can_edit_delete": can_edit_delete,
             "validation_status_choices": FormatMigrationJob.VALIDATION_STATUS_CHOICES,
         },
     )
@@ -169,11 +187,15 @@ def format_migration_job_detail(request, pk):
 
 @login_required
 def format_migration_job_edit(request, pk):
-    job = documents_object(request, FormatMigrationJob, pk)
     if request.method == "POST":
-        form = FormatMigrationJobForm(request.POST, instance=job, tenant=request.tenant)
-        if form.is_valid():
-            with transaction.atomic():
+        with transaction.atomic():
+            job = get_object_or_404(
+                FormatMigrationJob.objects.select_for_update().filter(tenant=request.tenant),
+                pk=pk,
+            )
+            _check_job_mutable(request, job)
+            form = FormatMigrationJobForm(request.POST, instance=job, tenant=request.tenant)
+            if form.is_valid():
                 job = form.save()
                 write_audit_log(
                     request.user,
@@ -182,9 +204,11 @@ def format_migration_job_edit(request, pk):
                     {"detail": f"Updated format migration job {job.number}"},
                     tenant=request.tenant,
                 )
-            messages.success(request, f"Format migration job {job.number} updated.")
-            return redirect("documents:format_migration_job_detail", pk=job.pk)
+                messages.success(request, f"Format migration job {job.number} updated.")
+                return redirect("documents:format_migration_job_detail", pk=job.pk)
     else:
+        job = documents_object(request, FormatMigrationJob, pk)
+        _check_job_mutable(request, job)
         form = FormatMigrationJobForm(instance=job, tenant=request.tenant)
 
     return render(
@@ -197,9 +221,13 @@ def format_migration_job_edit(request, pk):
 @login_required
 @require_POST
 def format_migration_job_delete(request, pk):
-    job = documents_object(request, FormatMigrationJob, pk)
-    label = job.number
     with transaction.atomic():
+        job = get_object_or_404(
+            FormatMigrationJob.objects.select_for_update().filter(tenant=request.tenant),
+            pk=pk,
+        )
+        _check_job_mutable(request, job)
+        label = job.number
         write_audit_log(
             request.user,
             job,
@@ -217,7 +245,11 @@ def format_migration_job_delete(request, pk):
 def format_migration_job_complete(request, pk):
     val_status = request.POST.get("validation_status", "").strip()
     valid_statuses = dict(FormatMigrationJob.VALIDATION_STATUS_CHOICES)
+    if "validation_status" in request.POST and val_status not in valid_statuses:
+        messages.error(request, "Unrecognized validation status value.")
+        return redirect("documents:format_migration_job_detail", pk=pk)
 
+    skipped_locked_premis = False
     with transaction.atomic():
         job = get_object_or_404(
             FormatMigrationJob.objects.select_for_update()
@@ -239,7 +271,7 @@ def format_migration_job_complete(request, pk):
 
         if job.validation_status == "failed":
             job.job_status = "failed"
-        elif job.validation_status == "passed_with_warnings":
+        elif job.validation_status in ("passed_with_warnings", "not_validated"):
             job.job_status = "completed_with_warnings"
         else:
             job.job_status = "completed"
@@ -250,15 +282,18 @@ def format_migration_job_complete(request, pk):
                 tenant=request.tenant,
             ).first()
             if pkg is not None:
-                actor_name = request.user.get_full_name() or request.user.username
-                pkg.append_premis_event(
-                    "format_migration",
-                    job.validation_status,
-                    f"Recorded migration {job.number} to {job.get_target_format_display()} via {job.get_conversion_engine_display()}.",
-                    actor_name=actor_name,
-                )
-                pkg.save(update_fields=["premis_events_json", "updated_at"])
-                job.premis_event_recorded = True
+                if pkg.is_compliance_locked and not _is_tenant_admin(request.user):
+                    skipped_locked_premis = True
+                else:
+                    actor_name = request.user.get_full_name() or request.user.username
+                    pkg.append_premis_event(
+                        "format_migration",
+                        job.validation_status,
+                        f"Recorded migration {job.number} to {job.get_target_format_display()} via {job.get_conversion_engine_display()}.",
+                        actor_name=actor_name,
+                    )
+                    pkg.save(update_fields=["premis_events_json", "updated_at"])
+                    job.premis_event_recorded = True
 
         job.save()
         write_audit_log(
@@ -281,6 +316,8 @@ def format_migration_job_complete(request, pk):
             failure_reason="validation_failed" if job.job_status == "failed" else "",
         )
 
+    if skipped_locked_premis:
+        messages.info(request, "Linked archival package is compliance-locked; PREMIS event append skipped (tenant admin required).")
     messages.success(request, f"Format migration job {job.number} recorded as {job.get_job_status_display()}.")
     return redirect("documents:format_migration_job_detail", pk=job.pk)
 
@@ -290,7 +327,9 @@ def format_migration_job_complete(request, pk):
 def format_migration_job_cancel(request, pk):
     with transaction.atomic():
         job = get_object_or_404(
-            FormatMigrationJob.objects.select_for_update().filter(tenant=request.tenant),
+            FormatMigrationJob.objects.select_for_update()
+            .select_related("document", "source_version", "target_version")
+            .filter(tenant=request.tenant),
             pk=pk,
         )
         if job.job_status not in ("queued", "running"):
@@ -304,6 +343,18 @@ def format_migration_job_cancel(request, pk):
             "update",
             {"detail": f"Cancelled format migration job {job.number}."},
             tenant=request.tenant,
+        )
+        _record_migration_audit(
+            request,
+            job,
+            "format_migrated",
+            {
+                "job_number": job.number,
+                "event": "migration_cancelled",
+                "target_format": job.target_format,
+            },
+            is_success=False,
+            failure_reason="cancelled",
         )
     messages.success(request, f"Format migration job {job.number} cancelled.")
     return redirect("documents:format_migration_job_detail", pk=job.pk)
