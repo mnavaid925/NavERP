@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ obj.number }} — {{ obj.name }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:form_document_rule_list' %}">Document Rules</a>
+            <span>/</span>
+            <span>{{ obj.number }}</span>
+        </div>
+        <h1 class="page-title flex items-center gap-3 flex-wrap">
+            <span>{{ obj.name }}</span>
+            <span class="badge {{ obj.trigger_event_badge }}">{{ obj.get_trigger_event_display }}</span>
+            <span class="badge {{ obj.output_mode_badge }}">{{ obj.get_output_mode_display }}</span>
+            <span class="badge {{ obj.output_format_badge }}">{{ obj.get_output_format_display }}</span>
+        </h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:electronic_form_detail' obj.form.pk %}" class="btn btn-outline">{{ obj.form.number }}</a>
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <a href="{% url 'documents:form_document_rule_edit' obj.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        {% endif %}
+        <a href="{% url 'documents:form_document_rule_list' %}" class="btn btn-outline">Back to List</a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Rule Configuration</span></div>
+            <div class="card-body">
+                <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                    <div><dt class="text-xs text-muted uppercase">Number / Priority</dt><dd class="font-mono mt-1">{{ obj.number }} / Priority {{ obj.priority }}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Status</dt><dd class="mt-1">{% if obj.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Template</dt><dd class="mt-1">{% if obj.template %}{{ obj.template.number }} — {{ obj.template.name }}{% else %}Fallback Summary{% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Target Folder</dt><dd class="mt-1">{% if obj.target_folder %}{{ obj.target_folder.path }}{% else %}—{% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Title Pattern</dt><dd class="font-mono text-xs mt-1">{{ obj.title_pattern }}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Target Type / Class</dt><dd class="mt-1">{{ obj.get_target_document_type_display }} / {{ obj.get_target_classification_display }}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">Retention Schedule</dt><dd class="mt-1">{% if obj.retention_schedule %}{{ obj.retention_schedule.number }}{% else %}—{% endif %} {% if obj.auto_declare_record %}<span class="badge badge-amber">Auto Declare</span>{% endif %}</dd></div>
+                    <div><dt class="text-xs text-muted uppercase">BPM / Approval</dt><dd class="mt-1">{% if obj.process_definition %}{{ obj.process_definition.number }}{% else %}—{% endif %} {% if obj.auto_start_approval %}<span class="badge badge-info">Auto Approval</span>{% endif %}</dd></div>
+                </dl>
+                {% if obj.notes %}
+                <div class="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700 text-sm">{{ obj.notes }}</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Mappings &amp; Conditional Sections</span></div>
+            <div class="card-body space-y-4 text-xs">
+                <div>
+                    <div class="text-muted uppercase mb-1">Field Mapping JSON (Transforms: {{ safe_transforms|join:", " }})</div>
+                    <pre class="bg-slate-50 dark:bg-slate-900 p-3 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto">{{ obj.field_mapping_json }}</pre>
+                </div>
+                <div>
+                    <div class="text-muted uppercase mb-1">Condition JSON</div>
+                    <pre class="bg-slate-50 dark:bg-slate-900 p-3 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto">{{ obj.condition_json }}</pre>
+                </div>
+                <div>
+                    <div class="text-muted uppercase mb-1">Conditional Template Sections JSON</div>
+                    <pre class="bg-slate-50 dark:bg-slate-900 p-3 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto">{{ obj.conditional_sections_json }}</pre>
+                </div>
+                <div>
+                    <div class="text-muted uppercase mb-1">Metadata Mapping JSON</div>
+                    <pre class="bg-slate-50 dark:bg-slate-900 p-3 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto">{{ obj.metadata_mapping_json }}</pre>
+                </div>
+            </div>
+        </div>
+
+        {% if merge_preview %}
+        <div class="card border-green-200 dark:border-green-800">
+            <div class="card-header">
+                <span class="font-semibold">Dry-Run Merge Preview (Escaped Safe Output)</span>
+                <span class="badge badge-info">{{ merge_preview.output_format }}</span>
+            </div>
+            <div class="card-body space-y-3 text-sm">
+                <div><strong>Title:</strong> {{ merge_preview.title }}</div>
+                {% if merge_preview.included_sections %}
+                <div class="text-xs"><strong>Included sections:</strong> {{ merge_preview.included_sections|join:", " }}</div>
+                {% endif %}
+                {% if merge_preview.skipped_sections %}
+                <div class="text-xs text-muted"><strong>Skipped sections:</strong> {{ merge_preview.skipped_sections|join:", " }}</div>
+                {% endif %}
+                <pre class="text-xs bg-slate-50 dark:bg-slate-900 p-3 rounded border border-slate-200 dark:border-slate-700 whitespace-pre-wrap break-words">{{ merge_preview.content }}</pre>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Test Merge (Dry-Run)</span></div>
+            <div class="card-body">
+                {% if sample_submissions %}
+                <form method="post" action="{% url 'documents:form_document_rule_test_merge' obj.pk %}" class="space-y-3">
+                    {% csrf_token %}
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="id_submission_id">Submission</label>
+                        <select id="id_submission_id" name="submission_id" class="form-select w-full" required>
+                            {% for sub in sample_submissions %}
+                            <option value="{{ sub.pk }}">{{ sub.number }} — {{ sub.submitter_display }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-full">Preview Merged Output</button>
+                </form>
+                {% else %}
+                <p class="text-xs text-muted">No submissions exist yet for {{ obj.form.number }} to preview.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if user.is_superuser or user.is_tenant_admin %}
+        <div class="card">
+            <div class="card-body">
+                <form method="post" action="{% url 'documents:form_document_rule_delete' obj.pk %}" onsubmit="return confirm('Delete rule {{ obj.number }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger w-full">Delete Rule</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
