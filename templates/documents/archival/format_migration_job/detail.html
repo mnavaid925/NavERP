@@ -114,7 +114,11 @@
                 <h2 class="card-title">Validation Report JSON</h2>
             </div>
             <div class="card-body text-xs">
-                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ job.validation_report_json }}</pre>
+                {% if validation_report_pretty %}
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ validation_report_pretty }}</pre>
+                {% else %}
+                <p class="text-muted m-0">No validation report JSON recorded.</p>
+                {% endif %}
             </div>
         </div>
     </div>
