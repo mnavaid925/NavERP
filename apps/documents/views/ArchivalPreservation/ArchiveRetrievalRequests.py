@@ -2,6 +2,7 @@ import secrets
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, F, Q
@@ -24,6 +25,17 @@ from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentL
 from apps.documents.views._common import documents_object, documents_scope, paginate_queryset
 
 REVEAL_SESSION_KEY = "_drhy_grant_reveal"
+GRANT_LOCKOUT_THRESHOLD = 5
+GRANT_LOCKOUT_TTL = 900
+
+
+def _incr_cache_counter(key, ttl=GRANT_LOCKOUT_TTL):
+    cache.add(key, 0, timeout=ttl)
+    try:
+        return cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, timeout=ttl)
+        return 1
 
 
 def _record_retrieval_audit(request, req, action_type, details=None, is_success=True, failure_reason="", actor_override=None):
@@ -483,44 +495,75 @@ def archive_retrieval_request_grant_view(request, token):
     error_message = ""
     unlocked = False
     package = None
+    resp_status = 200
 
     if request.method == "POST":
-        raw_passcode = request.POST.get("passcode", "")
-        if req.check_passcode(raw_passcode):
-            now = timezone.now()
-            with transaction.atomic():
-                eligible_pkg_ids = ArchivalPackage.objects.filter(
-                    tenant_id=req.tenant_id,
-                ).exclude(
-                    oais_status__in=("quarantined", "destroyed"),
-                ).values("pk")
-                updated = ArchiveRetrievalRequest.objects.filter(
-                    pk=req.pk,
-                    status__in=ArchiveRetrievalRequest.USABLE_GRANT_STATUSES,
-                    is_grant_active=True,
-                    revoked_at__isnull=True,
-                    grant_expires_at__gt=now,
-                    download_count__lt=F("max_downloads"),
-                    archival_package_id__in=eligible_pkg_ids,
-                ).update(
-                    download_count=F("download_count") + 1,
-                    last_accessed_at=now,
-                )
-                if updated == 1:
-                    req.refresh_from_db()
-                    unlocked = True
-                    package = req.archival_package
-                    _record_retrieval_audit(
-                        request,
-                        req,
-                        "archive_access_granted",
-                        {"request_number": req.number, "access_count": req.download_count},
-                        actor_override=None,
-                    )
-                else:
-                    error_message = "This temporary access grant has expired or reached its maximum access count."
+        client_ip = (request.META.get("REMOTE_ADDR") or "unknown")[:64]
+        tok_key = f"drhy_fail_tok:{req.pk}"
+        ip_key = f"drhy_fail_ip:{req.pk}:{client_ip}"
+        if (cache.get(tok_key, 0) >= GRANT_LOCKOUT_THRESHOLD) or (cache.get(ip_key, 0) >= GRANT_LOCKOUT_THRESHOLD):
+            _record_retrieval_audit(
+                request,
+                req,
+                "archive_access_granted",
+                {"request_number": req.number, "event": "passcode_lockout"},
+                is_success=False,
+                failure_reason="rate_limited",
+                actor_override=None,
+            )
+            error_message = "Too many failed passcode attempts. Try again in 15 minutes."
+            resp_status = 429
         else:
-            error_message = "Invalid passcode."
+            raw_passcode = request.POST.get("passcode", "")
+            if req.check_passcode(raw_passcode):
+                now = timezone.now()
+                with transaction.atomic():
+                    eligible_pkg_ids = ArchivalPackage.objects.filter(
+                        tenant_id=req.tenant_id,
+                    ).exclude(
+                        oais_status__in=("quarantined", "destroyed"),
+                    ).values("pk")
+                    updated = ArchiveRetrievalRequest.objects.filter(
+                        pk=req.pk,
+                        status__in=ArchiveRetrievalRequest.USABLE_GRANT_STATUSES,
+                        is_grant_active=True,
+                        revoked_at__isnull=True,
+                        grant_expires_at__gt=now,
+                        download_count__lt=F("max_downloads"),
+                        archival_package_id__in=eligible_pkg_ids,
+                    ).update(
+                        download_count=F("download_count") + 1,
+                        last_accessed_at=now,
+                    )
+                    if updated == 1:
+                        cache.delete_many([tok_key, ip_key])
+                        req.refresh_from_db(fields=["download_count", "last_accessed_at"])
+                        unlocked = True
+                        package = req.archival_package
+                        _record_retrieval_audit(
+                            request,
+                            req,
+                            "archive_access_granted",
+                            {"request_number": req.number, "access_count": req.download_count},
+                            actor_override=None,
+                        )
+                    else:
+                        error_message = "This temporary access grant has expired or reached its maximum access count."
+                        resp_status = 403
+            else:
+                _incr_cache_counter(tok_key)
+                _incr_cache_counter(ip_key)
+                _record_retrieval_audit(
+                    request,
+                    req,
+                    "archive_access_granted",
+                    {"request_number": req.number, "event": "invalid_passcode"},
+                    is_success=False,
+                    failure_reason="invalid_passcode",
+                    actor_override=None,
+                )
+                error_message = "Invalid passcode."
+                resp_status = 403
 
     return render(
         request,
@@ -532,5 +575,5 @@ def archive_retrieval_request_grant_view(request, token):
             "package": package,
             "expired_or_revoked": False,
         },
-        status=403 if (request.method == "POST" and not unlocked) else 200,
+        status=resp_status,
     )
