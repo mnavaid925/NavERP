@@ -33,20 +33,32 @@
     </div>
 </div>
 
+{% if active_legal_holds %}
+<div class="mb-6 rounded-lg border-2 border-red-400 dark:border-red-700 bg-red-50 dark:bg-red-950/40 p-4 text-sm text-red-950 dark:text-red-100">
+    <div class="font-semibold mb-1">Active Legal Hold Warning ({{ active_legal_holds|length }})</div>
+    <p class="mb-2">The underlying document {{ req.document.number }} is under an active legal hold. Review carefully before approving rehydration or granting external access.</p>
+    <ul class="list-disc list-inside text-xs space-y-0.5">
+        {% for hold in active_legal_holds %}
+        <li>{{ hold.number }} — {{ hold.matter_name|default:hold.title|default:"Active Hold" }}{% if hold.placed_by %} (placed by {{ hold.placed_by.get_full_name|default:hold.placed_by.username }}){% endif %}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
 {% if grant_reveal %}
 <div class="mb-6 rounded-lg border-2 border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 p-4 text-sm text-amber-950 dark:text-amber-100">
     <div class="font-semibold mb-2">One-Time Temporary Access Credentials (Shown Once — Copy Now)</div>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs">
         <div>
             <span class="block text-muted mb-1">Grant Token URL Path</span>
-            <div class="bg-white dark:bg-slate-900 rounded border p-2 break-all">{% url 'documents:archive_retrieval_request_grant_view' grant_reveal.token %}</div>
+            <div class="bg-white dark:bg-slate-900 rounded border border-amber-200 dark:border-amber-800 p-2 break-all">{% url 'documents:archive_retrieval_request_grant_view' grant_reveal.token %}</div>
         </div>
         <div>
             <span class="block text-muted mb-1">One-Time Passcode</span>
-            <div class="bg-white dark:bg-slate-900 rounded border p-2 break-all">{{ grant_reveal.passcode }}</div>
+            <div class="bg-white dark:bg-slate-900 rounded border border-amber-200 dark:border-amber-800 p-2 break-all">{{ grant_reveal.passcode }}</div>
         </div>
     </div>
-    <p class="text-xs mt-2 text-amber-900 dark:text-amber-200">Refreshing this page clears the one-time reveal. Only a salted password hash is persisted.</p>
+    <p class="text-xs mt-2 text-amber-900 dark:text-amber-200">Refreshing this page clears the one-time reveal. Only a salted password hash is persisted. Grants expose package metadata only (no binary download).</p>
 </div>
 {% endif %}
 
@@ -78,7 +90,7 @@
             <div><span class="text-muted block">Recipient Party</span><span>{% if req.recipient_party %}{{ req.recipient_party.name }}{% else %}—{% endif %}</span></div>
             <div><span class="text-muted block">Recipient Contact</span><span>{{ req.recipient_name|default:"—" }}{% if req.recipient_email %} ({{ req.recipient_email }}){% endif %}</span></div>
             <div><span class="text-muted block">Core Restore Record</span><span>{% if req.core_restore_record %}{{ req.core_restore_record }}{% else %}—{% endif %}</span></div>
-            <div><span class="text-muted block">Legal Hold Checked</span><span class="badge {% if req.legal_hold_checked %}badge-green{% else %}badge-slate{% endif %}">{{ req.legal_hold_checked|yesno:"Checked,Unchecked" }}</span></div>
+            <div><span class="text-muted block">Hold Check Recorded</span><span class="badge {% if req.legal_hold_checked %}badge-green{% else %}badge-slate{% endif %}">{{ req.legal_hold_checked|yesno:"Yes,No" }}</span></div>
             <div class="sm:col-span-2"><span class="text-muted block">Business Justification</span><span>{{ req.business_justification }}</span></div>
             {% if req.rejection_reason %}
             <div class="sm:col-span-2"><span class="text-muted block">Rejection Reason</span><span class="text-red">{{ req.rejection_reason }}</span></div>
@@ -115,7 +127,7 @@
                 </form>
                 {% endif %}
                 {% if req.status == 'requested' or req.status == 'pending_approval' or req.status == 'approved' %}
-                <form method="post" action="{% url 'documents:archive_retrieval_request_reject' req.pk %}" class="space-y-2 pt-2 border-t">
+                <form method="post" action="{% url 'documents:archive_retrieval_request_reject' req.pk %}" class="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700">
                     {% csrf_token %}
                     <label class="form-label" for="id_rejection_reason">Rejection Reason</label>
                     <textarea id="id_rejection_reason" name="rejection_reason" rows="2" class="form-textarea w-full" placeholder="Optional reason..."></textarea>
@@ -136,28 +148,46 @@
                 <span class="badge badge-green">Active</span>
                 {% elif req.revoked_at %}
                 <span class="badge badge-red">Revoked</span>
+                {% elif req.is_grant_active and req.is_grant_expired %}
+                <span class="badge badge-muted">Expired</span>
+                {% elif req.is_grant_active and req.is_grant_exhausted %}
+                <span class="badge badge-amber">Exhausted</span>
                 {% else %}
                 <span class="badge badge-muted">Inactive</span>
                 {% endif %}
             </div>
             <div class="card-body space-y-3 text-sm">
+                <div class="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-3 py-2 text-xs text-muted">
+                    Temporary access grants expose archival package metadata only. No binary file download or document content preview is served in NavERP.
+                </div>
                 <div class="flex items-center justify-between"><span class="text-muted">Expires</span><span>{{ req.grant_expires_at|date:"M d, Y H:i"|default:"—" }}</span></div>
                 <div class="flex items-center justify-between"><span class="text-muted">Accesses Used</span><span>{{ req.download_count }} / {{ req.max_downloads }}</span></div>
-                <div class="flex items-center justify-between"><span class="text-muted">Allow Download</span><span class="badge {% if req.allow_download %}badge-amber{% else %}badge-slate{% endif %}">{{ req.allow_download|yesno:"Yes,Preview Only" }}</span></div>
+                <div class="flex items-center justify-between"><span class="text-muted">Allow Download</span><span class="badge {% if req.allow_download %}badge-amber{% else %}badge-slate{% endif %}">{{ req.allow_download|yesno:"Yes (Flag Only — Metadata View),Metadata Only" }}</span></div>
                 <div class="flex items-center justify-between"><span class="text-muted">Last Accessed</span><span>{{ req.last_accessed_at|date:"M d, Y H:i"|default:"Never" }}</span></div>
                 {% if req.revoked_by %}
                 <div class="flex items-center justify-between"><span class="text-muted">Revoked By</span><span>{{ req.revoked_by.get_full_name|default:req.revoked_by.username }}</span></div>
                 {% endif %}
                 {% if user.is_superuser or user.is_tenant_admin %}
                 {% if req.status == 'approved' or req.status == 'rehydrating' or req.status == 'ready' %}
-                <form method="post" action="{% url 'documents:archive_retrieval_request_issue_grant' req.pk %}" class="pt-3 border-t space-y-2">
+                <form method="post" action="{% url 'documents:archive_retrieval_request_issue_grant' req.pk %}" class="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
                     {% csrf_token %}
                     {% for field in grant_form %}
+                    {% if field.name == 'allow_download' %}
+                    <div class="form-group mb-0">
+                        <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="{{ field.id_for_label }}">
+                            {{ field }}
+                            <span>{{ field.label }} (flag only — metadata view)</span>
+                        </label>
+                        {% if field.errors %}<div class="form-error">{{ field.errors }}</div>{% endif %}
+                    </div>
+                    {% else %}
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
                         {{ field }}
                         {% if field.help_text %}<div class="text-xs text-muted">{{ field.help_text }}</div>{% endif %}
+                        {% if field.errors %}<div class="form-error">{{ field.errors }}</div>{% endif %}
                     </div>
+                    {% endif %}
                     {% endfor %}
                     <button type="submit" class="btn btn-outline w-full">
                         <i data-lucide="key-round"></i>
@@ -166,7 +196,7 @@
                 </form>
                 {% endif %}
                 {% if req.is_grant_active and not req.revoked_at %}
-                <form method="post" action="{% url 'documents:archive_retrieval_request_revoke_grant' req.pk %}" onsubmit="return confirm('Revoke temporary access grant for {{ req.number }}?');">
+                <form method="post" action="{% url 'documents:archive_retrieval_request_revoke_grant' req.pk %}" onsubmit="return confirm('Revoke temporary access grant for {{ req.number|escapejs }}?');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-danger w-full">
                         <i data-lucide="shield-off"></i>
