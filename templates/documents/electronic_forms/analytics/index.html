@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Form Analytics &amp; Reporting — Electronic Forms — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:electronic_form_list' %}">Electronic Forms</a>
+            <span>/</span>
+            <span>Analytics</span>
+        </div>
+        <h1 class="page-title">Form Analytics &amp; Reporting</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=csv&form={{ form_param|urlencode }}" class="btn btn-outline">
+            <i data-lucide="download"></i>
+            <span>Export CSV</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=json&form={{ form_param|urlencode }}" class="btn btn-outline">
+            <i data-lucide="braces"></i>
+            <span>Export JSON</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_list' %}" class="btn btn-outline">All Forms</a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
+    <strong>Metric Integrity:</strong> Unknown timing and zero-field denominators display as <strong>—</strong> (never fabricated as <code>0</code>). Field completion rates exclude conditionally skipped fields.
+    {% if analytics.sample_capped %}<span class="ml-1">Per-field, drop-off, median, and trend breakdowns sample the latest {{ analytics.sampled_count }} submissions.</span>{% endif %}
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_form">Form</label>
+                <select id="id_form" name="form" class="form-select w-full">
+                    <option value="">All Forms</option>
+                    {% for f in forms_qs %}
+                    <option value="{{ f.pk }}" {% if form_param == f.pk|stringformat:"d" %}selected{% endif %}>{{ f.number }} — {{ f.title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_date_from">From Date</label>
+                <input type="date" id="id_date_from" name="date_from" value="{{ date_from }}" class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_date_to">To Date</label>
+                <input type="date" id="id_date_to" name="date_to" value="{{ date_to }}" class="form-input w-full">
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Apply</button>
+                <a href="{% url 'documents:electronic_form_analytics' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="eye"></i></div>
+        <div><div class="stat-value">{{ analytics.total_views }}</div><div class="stat-label">Views</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="play-circle"></i></div>
+        <div><div class="stat-value">{{ analytics.total_starts }}</div><div class="stat-label">Starts</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="send"></i></div>
+        <div><div class="stat-value">{{ analytics.submitted_count }}</div><div class="stat-label">Submitted</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="percent"></i></div>
+        <div><div class="stat-value">{% if analytics.conversion_pct is not None %}{{ analytics.conversion_pct }}%{% else %}—{% endif %}</div><div class="stat-label">Conversion</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="timer"></i></div>
+        <div><div class="stat-value">{% if analytics.avg_completion_seconds is not None %}{{ analytics.avg_completion_seconds }}s{% else %}—{% endif %}</div><div class="stat-label">Avg Time</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-square"></i></div>
+        <div><div class="stat-value">{% if analytics.avg_field_completion_pct is not None %}{{ analytics.avg_field_completion_pct }}%{% else %}—{% endif %}</div><div class="stat-label">Avg Field %</div></div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div class="card">
+        <div class="card-header"><span class="font-semibold">Volume by Channel</span></div>
+        {% if channel_rows %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Channel</th><th class="text-right">Submissions</th></tr></thead>
+                <tbody>
+                    {% for row in channel_rows %}
+                    <tr>
+                        <td><span class="badge {{ row.badge }}">{{ row.label }}</span></td>
+                        <td class="text-right font-mono text-sm">{{ row.count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="card-body text-sm text-muted">No channel data yet.</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header"><span class="font-semibold">Volume by Status</span></div>
+        {% if status_rows %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Status</th><th class="text-right">Submissions</th></tr></thead>
+                <tbody>
+                    {% for row in status_rows %}
+                    <tr>
+                        <td><span class="badge {{ row.badge }}">{{ row.label }}</span></td>
+                        <td class="text-right font-mono text-sm">{{ row.count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="card-body text-sm text-muted">No status data yet.</div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div class="card">
+        <div class="card-header"><span class="font-semibold">Response Time Summary</span></div>
+        <div class="card-body">
+            <dl class="grid grid-cols-2 gap-4 text-sm">
+                <div><dt class="text-xs text-muted uppercase">Average</dt><dd class="font-mono mt-1">{% if analytics.avg_completion_seconds is not None %}{{ analytics.avg_completion_seconds }}s{% else %}—{% endif %}</dd></div>
+                <div><dt class="text-xs text-muted uppercase">Median</dt><dd class="font-mono mt-1">{% if analytics.median_completion_seconds is not None %}{{ analytics.median_completion_seconds }}s{% else %}—{% endif %}</dd></div>
+                <div><dt class="text-xs text-muted uppercase">Minimum</dt><dd class="font-mono mt-1">{% if analytics.min_completion_seconds is not None %}{{ analytics.min_completion_seconds }}s{% else %}—{% endif %}</dd></div>
+                <div><dt class="text-xs text-muted uppercase">Maximum</dt><dd class="font-mono mt-1">{% if analytics.max_completion_seconds is not None %}{{ analytics.max_completion_seconds }}s{% else %}—{% endif %}</dd></div>
+            </dl>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><span class="font-semibold">Draft Drop-Off Fields</span></div>
+        {% if dropoff_rows %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Last Field Interacted</th><th class="text-right">Abandoned Drafts</th></tr></thead>
+                <tbody>
+                    {% for row in dropoff_rows %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ row.field }}</td>
+                        <td class="text-right font-mono text-sm">{{ row.count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="card-body text-sm text-muted">No draft drop-off events recorded.</div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-header"><span class="font-semibold">Field Completion Rates (Excluding Skipped Branches)</span></div>
+    {% if field_completion_rows %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr><th>Field</th><th>Key</th><th class="text-right">Answered / Eligible</th><th class="text-right">Rate</th></tr>
+            </thead>
+            <tbody>
+                {% for row in field_completion_rows %}
+                <tr>
+                    <td class="font-medium text-sm">{{ row.label }}</td>
+                    <td class="font-mono text-xs text-muted">{{ row.key }}</td>
+                    <td class="text-right font-mono text-xs">{{ row.answered }} / {{ row.eligible }}</td>
+                    <td class="text-right font-mono text-sm">{% if row.completion_pct is not None %}{{ row.completion_pct }}%{% else %}—{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="card-body text-sm text-muted">No eligible field responses recorded yet.</div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="font-semibold">Daily Submission Trend (Last 30 Active Days)</span></div>
+    {% if trend_rows %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Date</th><th class="text-right">Submissions</th></tr></thead>
+            <tbody>
+                {% for row in trend_rows %}
+                <tr>
+                    <td class="font-mono text-xs">{{ row.date }}</td>
+                    <td class="text-right font-mono text-sm">{{ row.count }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="card-body text-sm text-muted">No submission trend data yet.</div>
+    {% endif %}
+</div>
+{% endblock %}
