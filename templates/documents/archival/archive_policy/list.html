@@ -165,9 +165,9 @@
                                 <a href="{% url 'documents:archive_policy_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
                                     <i data-lucide="pencil"></i>
                                 </a>
-                                <form method="post" action="{% url 'documents:archive_policy_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete archive policy {{ item.number }}?');">
+                                <form method="post" action="{% url 'documents:archive_policy_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete archive policy {{ item.number|escapejs }}?');">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                    <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete">
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
