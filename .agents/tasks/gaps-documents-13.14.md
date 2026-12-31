@@ -53,3 +53,27 @@ Deferred, out-of-scope, and cross-module follow-up items recorded during Phase 5
 - **Waiting For / Blocked On:** Non-blocking minor review items (`M11`: `seed_documents.py` pre-existing unordered `.first()` on lines 160-164 & 13.14 seeder micro-optimizations; `M12`: unfiltered `"View all"` cross-links, inline `<style>` in `grant_view.html` awaiting `base_auth.html` block, and top `.page-actions` house layout).
 - **Status:** - [ ]
 - **Done When:** Seeder cleanup and minor cross-link filter query params are applied in a dedicated housekeeping pass.
+
+### GAP-documents-13.14-09 — Override `has_delete_permission` on `ArchivalPackageAdmin`
+- **Owner:** `apps/documents` (`admin.py`)
+- **Waiting For / Blocked On:** Minor defense-in-depth polish noted by Phase 6 security test-writer (`DEF-SEC-01`). Bulk `delete_selected` is already disabled and `ArchivalPackage.delete()` blocks deletion with `ValidationError`, preserving integrity, but single-object admin delete POST currently surfaces an uncaught `ValidationError` instead of a clean 403/message.
+- **Status:** - [ ]
+- **Done When:** `ArchivalPackageAdmin.has_delete_permission(request, obj=None)` returns `False` when `obj` is compliance-locked or under an active legal hold, verified by admin security tests.
+
+### GAP-documents-13.14-10 — Owner/admin mutability check on `format_migration_job_complete` / `cancel`
+- **Owner:** `apps/documents` (`ArchivalPreservation`)
+- **Waiting For / Blocked On:** Minor RBAC consistency polish noted by Phase 6 security test-writer (`DEF-SEC-02`); `edit`/`delete` restrict to requester-or-admin, whereas `complete`/`cancel` currently allow any tenant member on `queued`/`running` jobs.
+- **Status:** - [ ]
+- **Done When:** Product decision confirms whether operators may complete/cancel peers' migration jobs or `_check_job_mutable` is extended to `complete`/`cancel` with matching tests.
+
+### GAP-documents-13.14-11 — Reject `md5_legacy` when editing unlocked package to `compliance` mode
+- **Owner:** `apps/documents` (`ArchivalPreservation`)
+- **Waiting For / Blocked On:** Edge-case polish noted by Phase 6 form test-writer (`M6` gates the check on `not self.instance.pk`).
+- **Status:** - [ ]
+- **Done When:** Switching an unlocked `none`/`governance` package to `worm_mode="compliance"` with `checksum_algorithm="md5_legacy"` is rejected in both `ArchivalPackageForm.clean()` and `ArchivalPackage.clean()`.
+
+### GAP-documents-13.14-12 — Pre-existing stale 13.9 fixtures in `apps/documents/tests/conftest.py`
+- **Owner:** `apps/documents` (`RecordsManagement` test suite)
+- **Waiting For / Blocked On:** Out-of-scope pre-existing fixture drift spotted by Phase 6 test-writers (`retention_schedule`, `record_declaration`, `document_legal_hold` pass superseded field names/choice values).
+- **Status:** - [ ]
+- **Done When:** Those three shared fixtures match the current `RetentionSchedule`, `RecordDeclaration`, and `DocumentLegalHold` schemas and the full `apps/documents/tests/` suite stays green.
