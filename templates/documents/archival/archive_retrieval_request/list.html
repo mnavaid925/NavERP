@@ -157,15 +157,19 @@
                                 <a href="{% url 'documents:archive_retrieval_request_detail' item.pk %}" class="btn btn-icon btn-outline" title="View" aria-label="View">
                                     <i data-lucide="eye"></i>
                                 </a>
+                                {% if item.status == 'requested' or item.status == 'pending_approval' %}
+                                {% if is_admin or item.requested_by_id == user.id %}
                                 <a href="{% url 'documents:archive_retrieval_request_edit' item.pk %}" class="btn btn-icon btn-outline" title="Edit" aria-label="Edit">
                                     <i data-lucide="pencil"></i>
                                 </a>
-                                <form method="post" action="{% url 'documents:archive_retrieval_request_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete retrieval request {{ item.number }}?');">
+                                <form method="post" action="{% url 'documents:archive_retrieval_request_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete retrieval request {{ item.number|escapejs }}?');">
                                     {% csrf_token %}
                                     <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
+                                {% endif %}
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
