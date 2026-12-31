@@ -85,6 +85,9 @@ class ArchivalPackageForm(TenantUniqueMixin, TenantModelForm):
         )
         doc = cleaned.get("document")
         ver = cleaned.get("version")
+        rec = cleaned.get("record_declaration")
         if doc is not None and ver is not None and ver.document_id != doc.pk:
             self.add_error("version", "Selected version does not belong to the chosen document.")
+        if doc is not None and rec is not None and rec.document_id != doc.pk:
+            self.add_error("record_declaration", "Selected record declaration does not belong to the chosen document.")
         return cleaned
