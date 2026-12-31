@@ -501,6 +501,12 @@ class ArchivalPackage(TenantNumbered):
                     errors[field_name] = "Selected record belongs to another workspace."
         if self.version_id and self.document_id and self.version.document_id != self.document_id:
             errors["version"] = "Selected version does not belong to the chosen document."
+        if (
+            self.record_declaration_id
+            and self.document_id
+            and self.record_declaration.document_id != self.document_id
+        ):
+            errors["record_declaration"] = "Selected record declaration does not belong to the chosen document."
         self._check_compliance_immutability(errors)
         if self.oais_status in ("expired", "destroyed") and self.is_under_legal_hold:
             errors["oais_status"] = "Package cannot be marked expired or destroyed while its document is under an active legal hold."
@@ -518,23 +524,36 @@ class ArchivalPackage(TenantNumbered):
             raise ValidationError(
                 {"oais_status": "Package cannot be marked expired or destroyed while its document is under an active legal hold."}
             )
-        if not self.expected_checksum and self.version_id and self.checksum_algorithm == "sha256":
+        if (
+            (update_fields is None or "expected_checksum" in update_fields)
+            and not self.expected_checksum
+            and self.version_id
+            and self.checksum_algorithm == "sha256"
+        ):
             if self.version.file_hash:
                 self.expected_checksum = self.version.file_hash.strip().lower()
-        if not self.audit_chain_hash_ref and self.document_id and self.tenant_id:
-            latest_audit = (
+        if (
+            (update_fields is None or "audit_chain_hash_ref" in update_fields)
+            and not self.audit_chain_hash_ref
+            and self.document_id
+            and self.tenant_id
+        ):
+            latest_hash = (
                 DocumentAuditTrail.objects.filter(
                     tenant_id=self.tenant_id,
                     document_id=self.document_id,
                 )
                 .order_by("-event_timestamp", "-pk")
+                .values_list("chain_hash", flat=True)
                 .first()
             )
-            if latest_audit and latest_audit.chain_hash:
-                self.audit_chain_hash_ref = latest_audit.chain_hash
-        self.is_worm_locked = self.vault_lock_state == "locked_immutable" and self.worm_mode != "none"
-        if self.oais_status == "preserved_aip" and not self.archived_at:
-            self.archived_at = timezone.now()
+            if latest_hash:
+                self.audit_chain_hash_ref = latest_hash
+        if update_fields is None or {"vault_lock_state", "worm_mode", "is_worm_locked"}.intersection(update_fields):
+            self.is_worm_locked = self.vault_lock_state == "locked_immutable" and self.worm_mode != "none"
+        if update_fields is None or {"oais_status", "archived_at"}.intersection(update_fields):
+            if self.oais_status == "preserved_aip" and not self.archived_at:
+                self.archived_at = timezone.now()
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -560,7 +579,12 @@ class ArchivalPackage(TenantNumbered):
     def compute_merkle_root(self):
         payload = {
             "number": self.number,
+            "document_id": self.document_id,
+            "version_id": self.version_id,
+            "checksum_algorithm": self.checksum_algorithm,
             "expected_checksum": self.expected_checksum,
+            "worm_mode": self.worm_mode,
+            "worm_retain_until": self.worm_retain_until.isoformat() if self.worm_retain_until else None,
             "audit_chain_hash_ref": self.audit_chain_hash_ref,
             "bag_manifest_json": self.bag_manifest_json or {},
         }
