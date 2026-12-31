@@ -20,9 +20,9 @@ from apps.documents.models.ArchivalPreservation.ArchivalPackages import Archival
 from apps.documents.models.ArchivalPreservation.ArchiveRetrievalRequests import (
     ArchiveRetrievalRequest,
 )
-from apps.documents.models.AuditReporting.DocumentAuditTrails import DocumentAuditTrail
 from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentLegalHold
 from apps.documents.views._common import documents_object, documents_scope, paginate_queryset
+from apps.documents.views.ArchivalPreservation._audit import _USE_REQUEST_USER, record_archival_audit
 
 REVEAL_SESSION_KEY = "_drhy_grant_reveal"
 GRANT_LOCKOUT_THRESHOLD = 5
@@ -38,23 +38,26 @@ def _incr_cache_counter(key, ttl=GRANT_LOCKOUT_TTL):
         return 1
 
 
-def _record_retrieval_audit(request, req, action_type, details=None, is_success=True, failure_reason="", actor_override=None):
-    actor = actor_override if actor_override is not None else (request.user if request.user.is_authenticated else None)
-    actor_email = (actor.email if actor else req.recipient_email) or ""
-    DocumentAuditTrail.objects.create(
+def _record_retrieval_audit(
+    request,
+    req,
+    action_type,
+    details=None,
+    is_success=True,
+    failure_reason="",
+    actor_override=_USE_REQUEST_USER,
+):
+    return record_archival_audit(
+        request,
         tenant=req.tenant,
         document=req.document,
         version=req.archival_package.version if req.archival_package_id else None,
-        document_number_snapshot=req.document.number,
-        document_title_snapshot=req.document.title,
-        actor=actor,
-        actor_email_snapshot=actor_email,
         action_type=action_type,
+        details=details,
         is_success=is_success,
-        failure_reason=failure_reason[:100],
-        ip_address=request.META.get("REMOTE_ADDR") or None,
-        user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:500],
-        details_json=details or {},
+        failure_reason=failure_reason,
+        actor_override=actor_override,
+        fallback_email=req.recipient_email,
     )
 
 
