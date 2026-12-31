@@ -281,13 +281,18 @@ class ArchivePolicy(TenantNumbered):
             qs = qs.filter(classification__in=allowed_classes)
 
         now = timezone.now()
-        days = self.age_threshold_days or 0
-        if self.trigger_type == "age_created":
-            qs = qs.filter(created_at__lte=now - timedelta(days=days))
-        elif self.trigger_type == "age_modified":
-            qs = qs.filter(updated_at__lte=now - timedelta(days=days))
-        elif self.trigger_type == "age_published":
-            qs = qs.filter(status="published", updated_at__lte=now - timedelta(days=days))
+        if self.trigger_type == "manual":
+            return qs.none()
+        if self.trigger_type.startswith("age_"):
+            if not self.age_threshold_days or self.age_threshold_days < 1:
+                return qs.none()
+            days = self.age_threshold_days
+            if self.trigger_type == "age_created":
+                qs = qs.filter(created_at__lte=now - timedelta(days=days))
+            elif self.trigger_type == "age_modified":
+                qs = qs.filter(updated_at__lte=now - timedelta(days=days))
+            elif self.trigger_type == "age_published":
+                qs = qs.filter(status="published", updated_at__lte=now - timedelta(days=days))
         elif self.trigger_type == "event_superseded":
             qs = qs.filter(status="superseded")
         elif self.trigger_type == "event_cutoff":
@@ -296,6 +301,8 @@ class ArchivePolicy(TenantNumbered):
             qs = qs.filter(approval_workflows__status="approved")
         elif self.trigger_type == "event_contract_closed":
             qs = qs.filter(document_type="contract", status__in=["superseded", "deprecated"])
+        else:
+            return qs.none()
 
         hold_exists = DocumentLegalHold.objects.filter(
             tenant_id=self.tenant_id,
