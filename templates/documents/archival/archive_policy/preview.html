@@ -22,8 +22,14 @@
     </div>
 </div>
 
+{% if not policy.is_active %}
+<div class="mb-4 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-900 dark:text-red-200">
+    <strong>Inactive Policy:</strong> This archive policy is currently marked inactive. Eligibility rows are shown for reference only.
+</div>
+{% endif %}
+
 <div class="mb-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
-    <strong>Dry-Run Only:</strong> This preview modifies no documents and creates no archival packages. Documents under an active legal hold remain flagged for preservation review. Note: <code>Document</code> has no direct folder FK, so <em>target folder</em> does not narrow preview rows.
+    <strong>Dry-Run Only:</strong> This preview modifies no documents and creates no archival packages. Documents under an active legal hold remain flagged for preservation review. Note: <code>Document</code> has no direct folder FK, so <em>target folder</em>, <em>retention schedule</em>, and <em>workflow definition</em> are metadata references and do not narrow preview rows.
 </div>
 
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
