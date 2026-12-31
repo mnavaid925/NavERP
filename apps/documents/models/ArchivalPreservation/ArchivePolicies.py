@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Exists, OuterRef
+from django.db.models import BooleanField, Exists, OuterRef, Value
 from django.utils import timezone
 
 from apps.documents.models._base import TenantNumbered
@@ -288,18 +288,20 @@ class ArchivePolicy(TenantNumbered):
             qs = qs.filter(classification__in=allowed_classes)
 
         now = timezone.now()
+        empty = False
         if self.trigger_type == "manual":
-            return qs.none()
-        if self.trigger_type.startswith("age_"):
+            empty = True
+        elif self.trigger_type.startswith("age_"):
             if not self.age_threshold_days or self.age_threshold_days < 1:
-                return qs.none()
-            days = self.age_threshold_days
-            if self.trigger_type == "age_created":
-                qs = qs.filter(created_at__lte=now - timedelta(days=days))
-            elif self.trigger_type == "age_modified":
-                qs = qs.filter(updated_at__lte=now - timedelta(days=days))
-            elif self.trigger_type == "age_published":
-                qs = qs.filter(status="published", updated_at__lte=now - timedelta(days=days))
+                empty = True
+            else:
+                days = self.age_threshold_days
+                if self.trigger_type == "age_created":
+                    qs = qs.filter(created_at__lte=now - timedelta(days=days))
+                elif self.trigger_type == "age_modified":
+                    qs = qs.filter(updated_at__lte=now - timedelta(days=days))
+                elif self.trigger_type == "age_published":
+                    qs = qs.filter(status="published", updated_at__lte=now - timedelta(days=days))
         elif self.trigger_type == "event_superseded":
             qs = qs.filter(status="superseded")
         elif self.trigger_type == "event_cutoff":
@@ -319,7 +321,13 @@ class ArchivePolicy(TenantNumbered):
         elif self.trigger_type == "event_contract_closed":
             qs = qs.filter(document_type="contract", status__in=["superseded", "deprecated"])
         else:
-            return qs.none()
+            empty = True
+
+        if empty:
+            qs = qs.none()
+            if include_preview_data:
+                return qs.annotate(has_active_hold=Value(False, output_field=BooleanField()))
+            return qs
 
         if include_preview_data:
             hold_exists = DocumentLegalHold.objects.filter(
