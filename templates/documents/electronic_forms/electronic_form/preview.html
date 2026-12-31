@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Preview {{ obj.number }} — {{ obj.title }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:electronic_form_list' %}">Electronic Forms</a>
+            <span>/</span>
+            <a href="{% url 'documents:electronic_form_detail' obj.pk %}">{{ obj.number }}</a>
+            <span>/</span>
+            <span>Preview</span>
+        </div>
+        <h1 class="page-title">Preview: {{ obj.title }}</h1>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'documents:electronic_form_builder' obj.pk %}" class="btn btn-outline">
+            <i data-lucide="layout-template"></i>
+            <span>Back to Designer</span>
+        </a>
+        <a href="{% url 'documents:electronic_form_detail' obj.pk %}" class="btn btn-outline">Detail</a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+    <strong>Dry-Run Preview:</strong> Submitting this screen tests validation, branching logic, and calculated fields without creating a submission record.
+</div>
+
+{% if preview_result %}
+<div class="card mb-6">
+    <div class="card-header">
+        <span class="font-semibold">Validation &amp; Logic Result</span>
+        {% if preview_result.validation_status == 'valid' %}
+        <span class="badge badge-green">Valid</span>
+        {% else %}
+        <span class="badge badge-red">Invalid</span>
+        {% endif %}
+    </div>
+    <div class="card-body space-y-3 text-sm">
+        <div class="flex flex-wrap gap-3">
+            <span class="badge badge-info">Visible Fields: {{ preview_result.total_visible_fields }}</span>
+            <span class="badge badge-slate">Answered: {{ preview_result.answered_fields_count }}</span>
+            <span class="badge badge-amber">Completion: {% if preview_result.field_completion_pct is not None %}{{ preview_result.field_completion_pct }}%{% else %}—{% endif %}</span>
+            {% if preview_result.skip_to_page %}
+            <span class="badge badge-info">Skip to Page: {{ preview_result.skip_to_page }}</span>
+            {% endif %}
+        </div>
+        {% if preview_result.errors %}
+        <ul class="list-disc pl-5 text-red-700 dark:text-red-300 space-y-1">
+            {% for err in preview_result.errors %}
+            <li><strong>{{ err.field }}:</strong> {{ err.message }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% if preview_result.computed_values %}
+        <div>
+            <div class="text-xs text-muted uppercase mb-1">Computed Values</div>
+            <pre class="text-xs bg-slate-50 dark:bg-slate-900 p-3 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto">{{ preview_result.computed_values }}</pre>
+        </div>
+        {% endif %}
+        {% if preview_result.skipped_fields %}
+        <div class="text-xs text-muted">Skipped (branched out): {{ preview_result.skipped_fields|join:", " }}</div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<div class="card max-w-3xl">
+    <div class="card-header" style="border-top: 4px solid {{ obj.accent_color }};">
+        <div>
+            <div class="font-semibold">{{ obj.title }}</div>
+            {% if obj.description %}<div class="text-xs text-muted mt-1">{{ obj.description }}</div>{% endif %}
+        </div>
+        <span class="badge badge-slate">{{ obj.layout_mode }}</span>
+    </div>
+    <div class="card-body">
+        <form method="post" enctype="multipart/form-data" class="space-y-4">
+            {% csrf_token %}
+            {% for field in fields %}
+            {% if field.type == 'heading' %}
+            <h2 class="text-base font-semibold pt-2 border-b border-slate-200 dark:border-slate-700 pb-1">{{ field.label }}</h2>
+            {% elif field.type == 'calculated' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }} <span class="badge badge-info">Calculated</span></label>
+                <div class="text-xs text-muted font-mono">Formula: {{ field.formula|default:"—" }}</div>
+            </div>
+            {% elif field.type == 'long_text' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" placeholder="{{ field.placeholder }}" class="form-textarea w-full"></textarea>
+                {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
+            </div>
+            {% elif field.type == 'select' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <select id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-select w-full">
+                    <option value="">Select...</option>
+                    {% for opt in field.options %}
+                    <option value="{{ opt }}">{{ opt }}</option>
+                    {% endfor %}
+                </select>
+                {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
+            </div>
+            {% elif field.type == 'multi_select' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <select id="id_f_{{ field.key }}" name="f_{{ field.key }}" multiple class="form-select w-full">
+                    {% for opt in field.options %}
+                    <option value="{{ opt }}">{{ opt }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% elif field.type == 'radio' %}
+            <fieldset class="form-group">
+                <legend class="form-label">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</legend>
+                <div class="flex flex-wrap gap-4 mt-1">
+                    {% for opt in field.options %}
+                    <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
+                        <input type="radio" name="f_{{ field.key }}" value="{{ opt }}">
+                        <span>{{ opt }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            {% elif field.type == 'checkbox' or field.type == 'consent_check' %}
+            <div class="form-group">
+                <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="id_f_{{ field.key }}">
+                    <input type="checkbox" id="id_f_{{ field.key }}" name="f_{{ field.key }}">
+                    <span>{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</span>
+                </label>
+            </div>
+            {% elif field.type == 'file_upload' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <input type="file" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full">
+            </div>
+            {% elif field.type == 'hidden' %}
+            <input type="hidden" name="f_{{ field.key }}" value="">
+            {% elif field.type == 'repeating_group' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }} (JSON array){% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" placeholder='[{"item": "Example"}]' class="form-textarea w-full font-mono text-xs"></textarea>
+            </div>
+            {% elif field.type == 'number' or field.type == 'decimal' or field.type == 'rating' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <input type="number" step="{% if field.type == 'decimal' %}0.01{% else %}1{% endif %}" id="id_f_{{ field.key }}" name="f_{{ field.key }}" placeholder="{{ field.placeholder }}" class="form-input w-full">
+            </div>
+            {% elif field.type == 'email' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <input type="email" id="id_f_{{ field.key }}" name="f_{{ field.key }}" placeholder="{{ field.placeholder }}" class="form-input w-full">
+            </div>
+            {% elif field.type == 'date' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <input type="date" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full">
+            </div>
+            {% elif field.type == 'datetime' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <input type="datetime-local" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full">
+            </div>
+            {% else %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" placeholder="{{ field.placeholder }}" class="form-input w-full">
+                {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
+            </div>
+            {% endif %}
+            {% empty %}
+            <div class="empty-state">
+                <i data-lucide="layout-template"></i>
+                <p>No fields defined yet. Add fields in the Designer first.</p>
+            </div>
+            {% endfor %}
+            {% if fields %}
+            <button type="submit" class="btn btn-primary">Run Validation Preview</button>
+            {% endif %}
+        </form>
+    </div>
+</div>
+{% endblock %}
