@@ -167,7 +167,7 @@
                                 </a>
                                 <form method="post" action="{% url 'documents:format_migration_job_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete migration job {{ item.number|escapejs }}?');">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-icon btn-danger" title="Delete" aria-label="Delete">
+                                    <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete">
                                         <i data-lucide="trash-2"></i>
                                     </button>
                                 </form>
