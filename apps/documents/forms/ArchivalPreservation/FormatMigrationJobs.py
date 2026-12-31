@@ -1,4 +1,19 @@
+import json
+
 from django import forms
+
+MAX_VALIDATION_REPORT_BYTES = 65536
+MAX_VALIDATION_REPORT_DEPTH = 10
+
+
+def _json_depth(obj, current=0):
+    if current > MAX_VALIDATION_REPORT_DEPTH:
+        return current
+    if isinstance(obj, dict):
+        return max((_json_depth(v, current + 1) for v in obj.values()), default=current + 1)
+    if isinstance(obj, list):
+        return max((_json_depth(v, current + 1) for v in obj), default=current + 1)
+    return current
 
 from apps.documents.forms._common import TenantModelForm, TenantUniqueMixin, reject_foreign
 from apps.documents.models.ArchivalPreservation.ArchivalPackages import ArchivalPackage
@@ -52,6 +67,17 @@ class FormatMigrationJobForm(TenantUniqueMixin, TenantModelForm):
             self.fields["target_version"].queryset = versions_qs
             self.fields["archival_package"].queryset = ArchivalPackage.objects.filter(tenant=tenant).order_by("-created_at")
             self.fields["policy"].queryset = ArchivePolicy.objects.filter(tenant=tenant).order_by("code")
+
+    def clean_validation_report_json(self):
+        val = self.cleaned_data.get("validation_report_json")
+        if not val:
+            return val
+        encoded = json.dumps(val)
+        if len(encoded.encode("utf-8")) > MAX_VALIDATION_REPORT_BYTES:
+            raise forms.ValidationError("Validation report JSON must not exceed 64 KB.")
+        if _json_depth(val) > MAX_VALIDATION_REPORT_DEPTH:
+            raise forms.ValidationError("Validation report JSON nesting depth must not exceed 10 levels.")
+        return val
 
     def clean(self):
         cleaned = super().clean()
