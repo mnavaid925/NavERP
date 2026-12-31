@@ -33,7 +33,7 @@
             <span>Edit</span>
         </a>
         {% if can_delete %}
-        <form method="post" action="{% url 'documents:archival_package_delete' package.pk %}" class="inline" onsubmit="return confirm('Delete archival package {{ package.number }}?');">
+        <form method="post" action="{% url 'documents:archival_package_delete' package.pk %}" class="inline" onsubmit="return confirm('Delete archival package {{ package.number|escapejs }}?');">
             {% csrf_token %}
             <button type="submit" class="btn btn-danger">
                 <i data-lucide="trash-2"></i>
@@ -86,7 +86,10 @@
             <div><span class="text-muted block">Archived By</span><span>{% if package.archived_by %}{{ package.archived_by.get_full_name|default:package.archived_by.username }}{% else %}—{% endif %}</span></div>
             <div><span class="text-muted block">Archived At</span><span>{{ package.archived_at|date:"M d, Y H:i"|default:"—" }}</span></div>
             <div><span class="text-muted block">Expires At</span><span>{{ package.expires_at|date:"M d, Y"|default:"—" }}</span></div>
-            <div class="sm:col-span-2"><span class="text-muted block">Expected Checksum ({{ package.get_checksum_algorithm_display }})</span><span class="font-mono text-xs break-all">{{ package.expected_checksum|default:"—" }}</span></div>
+            <div class="sm:col-span-2">
+                <span class="text-muted block">Expected Checksum ({{ package.get_checksum_algorithm_display }}){% if package.checksum_algorithm == 'md5_legacy' %} <span class="badge badge-amber ml-1">Collision-Vulnerable Legacy Hash</span>{% endif %}</span>
+                <span class="font-mono text-xs break-all">{{ package.expected_checksum|default:"—" }}</span>
+            </div>
             <div class="sm:col-span-2"><span class="text-muted block">Last Computed Checksum</span><span class="font-mono text-xs break-all">{{ package.last_computed_checksum|default:"—" }}</span></div>
             <div class="sm:col-span-2"><span class="text-muted block">Audit Chain Hash Snapshot</span><span class="font-mono text-xs break-all">{{ package.audit_chain_hash_ref|default:"—" }}</span></div>
             {% if package.notes %}
@@ -108,7 +111,7 @@
                 <div class="flex items-center justify-between"><span class="text-muted">Locked By</span><span>{% if package.vault_locked_by %}{{ package.vault_locked_by.get_full_name|default:package.vault_locked_by.username }}{% else %}—{% endif %}</span></div>
                 <div class="flex items-center justify-between"><span class="text-muted">Fixity Checks</span><span>{{ package.fixity_check_count }} ({{ package.last_fixity_check_at|date:"M d, Y H:i"|default:"Never" }})</span></div>
                 {% if can_advance_vault_lock %}
-                <form method="post" action="{% url 'documents:archival_package_advance_vault_lock' package.pk %}" class="pt-2 border-t" onsubmit="return confirm('Advance vault lock state for {{ package.number }}? Compliance mode becomes irreversible once locked.');">
+                <form method="post" action="{% url 'documents:archival_package_advance_vault_lock' package.pk %}" class="pt-2 border-t border-slate-200 dark:border-slate-700" onsubmit="return confirm('Advance vault lock state for {{ package.number|escapejs }}? Compliance mode becomes irreversible once locked.');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-primary w-full">
                         <i data-lucide="lock"></i>
@@ -129,8 +132,8 @@
                 <div><span class="text-muted block">Merkle Root</span><span class="font-mono text-xs break-all">{{ package.anchor_merkle_root|default:"—" }}</span></div>
                 <div><span class="text-muted block">Reference</span><span class="font-mono text-xs break-all">{{ package.anchor_reference|default:"—" }}</span></div>
                 <div><span class="text-muted block">Anchored At</span><span>{{ package.anchored_at|date:"M d, Y H:i"|default:"—" }}</span></div>
-                {% if user.is_superuser or user.is_tenant_admin %}
-                <form method="post" action="{% url 'documents:archival_package_anchor' package.pk %}" class="pt-2 border-t space-y-2">
+                {% if can_anchor %}
+                <form method="post" action="{% url 'documents:archival_package_anchor' package.pk %}" class="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
                     {% csrf_token %}
                     <label class="form-label" for="id_anchor_method">Prepare / Record Anchor</label>
                     <select id="id_anchor_method" name="anchor_method" class="form-select w-full">
@@ -159,7 +162,7 @@
             <div class="rounded border border-slate-200 dark:border-slate-700 p-3">
                 <div class="flex items-center justify-between gap-2">
                     <span class="font-medium">{{ evt.event_type }}</span>
-                    <span class="badge {% if evt.outcome == 'valid' or evt.outcome == 'success' or evt.outcome == 'locked' %}badge-green{% elif evt.outcome == 'mismatch' or evt.outcome == 'error' %}badge-red{% else %}badge-amber{% endif %}">{{ evt.outcome }}</span>
+                    <span class="badge {% if evt.outcome == 'valid' or evt.outcome == 'success' or evt.outcome == 'locked' or evt.outcome == 'passed' or evt.outcome == 'anchored' %}badge-green{% elif evt.outcome == 'mismatch' or evt.outcome == 'error' or evt.outcome == 'failed' or evt.outcome == 'verification_failed' %}badge-red{% elif evt.outcome == 'unverified' or evt.outcome == 'not_anchored' %}badge-slate{% else %}badge-amber{% endif %}">{{ evt.outcome }}</span>
                 </div>
                 <div class="text-xs text-muted mt-1">{{ evt.detail }}</div>
                 <div class="text-xs text-muted mt-1">{{ evt.actor|default:"System" }} · {{ evt.timestamp }}</div>
@@ -177,15 +180,27 @@
         <div class="card-body space-y-3 text-xs">
             <div>
                 <div class="text-muted font-medium mb-1">Bag Manifest</div>
-                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ package.bag_manifest_json }}</pre>
+                {% if bag_manifest_pretty %}
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ bag_manifest_pretty }}</pre>
+                {% else %}
+                <p class="text-muted m-0">No bag manifest recorded.</p>
+                {% endif %}
             </div>
             <div>
                 <div class="text-muted font-medium mb-1">PREMIS Agents</div>
-                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ package.premis_agents_json }}</pre>
+                {% if premis_agents_pretty %}
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ premis_agents_pretty }}</pre>
+                {% else %}
+                <p class="text-muted m-0">No PREMIS agents recorded.</p>
+                {% endif %}
             </div>
             <div>
                 <div class="text-muted font-medium mb-1">PREMIS Rights</div>
-                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ package.premis_rights_json }}</pre>
+                {% if premis_rights_pretty %}
+                <pre class="bg-slate-50 dark:bg-slate-900 rounded p-2 overflow-x-auto">{{ premis_rights_pretty }}</pre>
+                {% else %}
+                <p class="text-muted m-0">No PREMIS rights metadata recorded.</p>
+                {% endif %}
             </div>
         </div>
     </div>
