@@ -1,6 +1,6 @@
 # Contract — documents 13.14 Document Archival & Long-Term Preservation
 
-App: `apps/documents` (existing, 54 models, latest migration `0027_mobiledevice_mobilecapturejob_mobileapprovalaction_and_more.py`) · `BASE`: `d6d750b0a5326bbd16f291ab867534cbfb3f4036`
+App: `apps/documents` (existing, 53 pre-existing / 57 total models after 13.14, latest migration `0027_mobiledevice_mobilecapturejob_mobileapprovalaction_and_more.py` pre-13.14) · `BASE`: `d6d750b0a5326bbd16f291ab867534cbfb3f4036`
 Do **NOT** modify `config/settings.py` or `config/urls.py`.
 
 ## Scope & `LIVE_LINKS["13.14"]` (5 exact `NavERP.md` bullets → 5 distinct pages + 2 extra leaves)
@@ -117,7 +117,7 @@ Verified spine & sibling FKs: `core.Tenant`, `core.OrgUnit`, `core.Party`, `core
 - Badges: `oais_status_badge`, `fixity_status_badge`, `format_risk_badge`, `worm_mode_badge`, `vault_lock_badge`, `anchor_status_badge`, `package_type_badge`.
 - Properties: `is_under_legal_hold` (live check on `self.document.legal_holds.filter(is_active=True).exists()` — NEVER shadow with `.annotate()`!), `display_size` (returns `"—"` if `archive_size_bytes is None`), `is_compliance_locked` (`worm_mode == "compliance" and vault_lock_state == "locked_immutable"`).
 - Methods: `verify_fixity(actor=None)` (hashes actual readable `self.version.file` bytes only; never fakes `"valid"` when missing/unreadable), `compute_merkle_root()` (deterministic SHA-256 over `number`, `expected_checksum`, `audit_chain_hash_ref`, sorted `bag_manifest_json`), `append_premis_event(event_type, outcome, detail, actor_name="")`, `advance_vault_lock(user)` (two-step: `unlocked` → `lock_in_progress` → `locked_immutable`).
-- Guardrails in `clean()`/`save()`/`delete()`: cross-tenant FKs, `version.document_id == document_id`, auto-snapshot `expected_checksum` from `version.file_hash` when blank and `checksum_algorithm == "sha256"`, auto-snapshot latest `audit_chain_hash_ref`, block shortening `worm_retain_until`, downgrading `worm_mode`, altering `expected_checksum`, or deleting once `is_compliance_locked` (unless `oais_status` transition allowed — NO delete while compliance locked!), block `oais_status in ("expired", "destroyed")` while `is_under_legal_hold`.
+- Guardrails in `clean()`/`save()`/`delete()`: cross-tenant FKs, `version.document_id == document_id`, `record_declaration.document_id == document_id`, auto-snapshot `expected_checksum` from `version.file_hash` when blank and `checksum_algorithm == "sha256"`, auto-snapshot latest `audit_chain_hash_ref`, block changing `document_id` while original doc is under hold or linked jobs/requests exist, freeze all integrity/identity fields (`document_id`, `version_id`, `checksum_algorithm`, `expected_checksum` even if blank, `package_type`, `package_format`, `storage_volume_id`, `storage_location`, `archive_size_bytes`, `anchor_method`, `anchor_reference`, `oais_status` not in `expired`/`destroyed`) once `is_compliance_locked`, block `oais_status in ("expired", "destroyed")` while `is_under_legal_hold` in both `clean()` and `save()`, block deleting once `is_compliance_locked` or `is_under_legal_hold`.
 - Meta ordering: `["-created_at"]`; Constraints: `doc_daip_ten_num_uniq`; Indexes: `doc_daip_tnt_oais_idx`, `doc_daip_tnt_fix_idx`, `doc_daip_tnt_worm_idx`, `doc_daip_tnt_risk_idx`, `doc_daip_tnt_anch_idx`, `doc_daip_tnt_doc_idx`, `doc_daip_tnt_at_idx`.
 
 ### 3. `FormatMigrationJob` [`DMIG-`] — `FormatMigrationJobs.py`
@@ -198,10 +198,10 @@ Verified spine & sibling FKs: `core.Tenant`, `core.OrgUnit`, `core.Party`, `core
    - Excludes: `tenant`, `number`, `owner`, `created_at`, `updated_at`.
    - Tenant-scoped FK querysets + `reject_foreign`.
 2. `ArchivalPackageForm`:
-   - `Meta.fields`: `title`, `document`, `version`, `policy`, `storage_volume`, `original_folder`, `record_declaration`, `core_data_archive`, `encryption_key`, `package_type`, `package_format`, `storage_location`, `archive_size_bytes`, `detected_mime_type`, `pronom_puid`, `preservation_format`, `format_risk_level`, `checksum_algorithm`, `expected_checksum`, `worm_mode`, `worm_retain_until`, `anchor_method`, `anchor_reference`, `expires_at`, `notes`.
-   - Excludes (L20, L22): `tenant`, `number`, `oais_status`, `last_computed_checksum`, `fixity_status`, `last_fixity_check_at`, `fixity_check_count`, `vault_lock_state`, `vault_locked_at`, `vault_locked_by`, `is_worm_locked`, `anchor_status`, `anchored_at`, `anchor_proof_json`, `anchor_merkle_root`, `premis_events_json`, `premis_agents_json`, `premis_rights_json`, `bag_manifest_json`, `audit_chain_hash_ref`, `archived_by`, `archived_at`, `created_at`, `updated_at`.
+   - `Meta.fields`: `title`, `document`, `version`, `policy`, `storage_volume`, `original_folder`, `record_declaration`, `core_data_archive`, `encryption_key`, `package_type`, `package_format`, `storage_location`, `archive_size_bytes`, `detected_mime_type`, `pronom_puid`, `preservation_format`, `format_risk_level`, `checksum_algorithm`, `expected_checksum`, `worm_mode`, `worm_retain_until`, `expires_at`, `notes`.
+   - Excludes (L20, L22): `tenant`, `number`, `oais_status`, `last_computed_checksum`, `fixity_status`, `last_fixity_check_at`, `fixity_check_count`, `vault_lock_state`, `vault_locked_at`, `vault_locked_by`, `is_worm_locked`, `anchor_method`, `anchor_reference`, `anchor_status`, `anchored_at`, `anchor_proof_json`, `anchor_merkle_root`, `premis_events_json`, `premis_agents_json`, `premis_rights_json`, `bag_manifest_json`, `audit_chain_hash_ref`, `archived_by`, `archived_at`, `created_at`, `updated_at`.
    - Tenant-scoped FK querysets + `reject_foreign` (note: `encryption_key` is tenant-scoped via `tenants.EncryptionKey.objects.filter(tenant=tenant)`).
-   - `clean()`: validates `version.document_id == document_id`, rejects compliance-lock downgrades / shortening / checksum changes on edit.
+   - `clean()`: validates `version.document_id == document_id`, `record_declaration.document_id == document_id`, blocks `md5_legacy` on new `compliance` packages; compliance-lock immutability is enforced in `ArchivalPackage.clean()` / `save()` (not duplicated solely in form).
 3. `FormatMigrationJobForm`:
    - `Meta.fields`: `document`, `source_version`, `target_version`, `archival_package`, `policy`, `migration_type`, `source_format`, `source_pronom_puid`, `target_format`, `target_pronom_puid`, `keep_original_bitstream`, `conversion_engine`, `engine_version`, `validation_status`, `validation_profile`, `validation_report_json`, `notes`.
    - Excludes (L22): `tenant`, `number`, `job_status`, `source_checksum_snapshot`, `target_checksum_snapshot`, `premis_event_recorded`, `requested_by`, `started_at`, `completed_at`, `error_message`, `created_at`, `updated_at`.
@@ -211,7 +211,7 @@ Verified spine & sibling FKs: `core.Tenant`, `core.OrgUnit`, `core.Party`, `core
    - Excludes (L20, L22): `tenant`, `number`, `status`, `requested_by`, `requested_at`, `approved_by`, `approved_at`, `rehydrated_at`, `ready_at`, `re_archive_due_at`, `cooldown_until`, `rejection_reason`, `legal_hold_checked`, `access_token`, `passcode_hash`, `grant_expires_at`, `download_count`, `last_accessed_at`, `is_grant_active`, `revoked_by`, `revoked_at`, `created_at`, `updated_at`.
    - Tenant-scoped FK querysets + `reject_foreign`.
 5. `ArchiveGrantIssueForm` (plain `forms.Form`, write-only passcode, never bound on edit!):
-   - `grant_passcode` CharField(min_length=6, max_length=64, required=False, widget=PasswordInput) — if blank, view generates a secure random passcode via `secrets.token_urlsafe(12)`.
+   - `grant_passcode` CharField(min_length=12, max_length=64, required=False, widget=PasswordInput) — if blank, view generates a secure random passcode via `secrets.token_urlsafe(12)`.
    - `duration_hours` IntegerField(min_value=1, max_value=720, required=False)
    - `max_downloads` IntegerField(min_value=1, max_value=100, required=False)
    - `allow_download` BooleanField(required=False)
@@ -266,13 +266,13 @@ Verified spine & sibling FKs: `core.Tenant`, `core.OrgUnit`, `core.Party`, `core
 - `archive_policy_create` / `archive_policy_edit`: `form`, `policy` (edit only), `is_edit`
 - `archive_policy_preview`: `policy`, `eligible_docs`, `total_eligible`, `on_hold_count`, `page_obj`
 - `archival_package_list`: `packages`, `page_obj`, `total_count`, `preserved_count`, `worm_locked_count`, `fixity_mismatch_count`, `obsolete_risk_count`, `oais_status_choices`, `fixity_status_choices`, `worm_mode_choices`, `format_risk_choices`, `package_type_choices`, `volumes`, `policies`, `q`, `oais_status`, `fixity_status`, `worm_mode`, `format_risk`, `package_type`, `volume`, `policy`
-- `archival_package_detail`: `package`, `migration_jobs`, `retrieval_requests`, `active_legal_holds`, `can_advance_vault_lock`, `can_delete`
+- `archival_package_detail`: `package`, `migration_jobs`, `retrieval_requests`, `active_legal_holds`, `can_advance_vault_lock`, `can_delete`, `can_anchor`, `bag_manifest_pretty`, `premis_agents_pretty`, `premis_rights_pretty`, `anchor_method_choices`
 - `archival_package_create` / `archival_package_edit`: `form`, `package` (edit only), `is_edit`
-- `format_migration_job_list`: `jobs`, `page_obj`, `total_count`, `queued_count`, `completed_count`, `validation_failed_count`, `warning_count`, `job_status_choices`, `migration_type_choices`, `validation_status_choices`, `target_format_choices`, `q`, `job_status`, `migration_type`, `validation_status`, `target_format`
-- `format_migration_job_detail`: `job`, `can_complete`, `can_cancel`
+- `format_migration_job_list`: `jobs`, `page_obj`, `total_count`, `queued_count`, `completed_count`, `validation_failed_count`, `warning_count`, `job_status_choices`, `migration_type_choices`, `validation_status_choices`, `target_format_choices`, `q`, `job_status`, `migration_type`, `validation_status`, `target_format`, `is_admin`
+- `format_migration_job_detail`: `job`, `can_complete`, `can_cancel`, `can_edit_delete`, `validation_status_choices`, `validation_report_pretty`
 - `format_migration_job_create` / `format_migration_job_edit`: `form`, `job` (edit only), `is_edit`
-- `archive_retrieval_request_list`: `requests_list`, `page_obj`, `total_count`, `pending_count`, `ready_count`, `active_grants_count`, `overdue_rearchive_count`, `status_choices`, `request_type_choices`, `retrieval_tier_choices`, `q`, `status`, `request_type`, `retrieval_tier`
-- `archive_retrieval_request_detail`: `req`, `grant_form`, `grant_reveal` (pop-once from `request.session.pop("_drhy_grant_reveal", None)` matching `req.pk`, never via `messages`, L25!), `now`
+- `archive_retrieval_request_list`: `requests_list`, `page_obj`, `total_count`, `pending_count`, `ready_count`, `active_grants_count`, `overdue_rearchive_count`, `status_choices`, `request_type_choices`, `retrieval_tier_choices`, `q`, `status`, `request_type`, `retrieval_tier`, `is_admin`
+- `archive_retrieval_request_detail`: `req`, `grant_form`, `grant_reveal` (pop-once from `request.session.pop("_drhy_grant_reveal", None)` matching `req.pk`, `user_id`, and `tenant_id`, never via `messages`, L25!), `active_legal_holds`, `now`, `can_edit_delete`
 - `archive_retrieval_request_create` / `archive_retrieval_request_edit`: `form`, `req` (edit only), `is_edit`
 - `archive_retrieval_request_grant_view`: `req`, `unlocked`, `error_message`, `package` (when unlocked), `expired_or_revoked`
 - `archival_worm_vault`: `packages`, `page_obj`, `total_count`, `compliance_locked_count`, `lock_in_progress_count`, `governance_count`, `anchored_count`, `legal_hold_count`, `vault_lock_state_choices`, `worm_mode_choices`, `anchor_status_choices`, `q`, `vault_lock_state`, `worm_mode`, `anchor_status`
