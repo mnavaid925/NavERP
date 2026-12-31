@@ -514,6 +514,10 @@ class ArchivalPackage(TenantNumbered):
             lock_errors = self._check_compliance_immutability({})
             if lock_errors:
                 raise ValidationError(lock_errors)
+        if check_protected and self.oais_status in ("expired", "destroyed") and self.is_under_legal_hold:
+            raise ValidationError(
+                {"oais_status": "Package cannot be marked expired or destroyed while its document is under an active legal hold."}
+            )
         if not self.expected_checksum and self.version_id and self.checksum_algorithm == "sha256":
             if self.version.file_hash:
                 self.expected_checksum = self.version.file_hash.strip().lower()
