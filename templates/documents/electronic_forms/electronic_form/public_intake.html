@@ -92,7 +92,7 @@
                 {% elif field.type == 'long_text' %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" placeholder="{{ field.placeholder }}" class="form-textarea w-full" data-fkey="{{ field.key }}"></textarea>
+                    <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" placeholder="{{ field.placeholder }}" class="form-textarea w-full" data-fkey="{{ field.key }}">{{ field.value }}</textarea>
                     {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
                 </div>
                 {% elif field.type == 'select' %}
@@ -101,7 +101,7 @@
                     <select id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-select w-full" data-fkey="{{ field.key }}">
                         <option value="">Select...</option>
                         {% for opt in field.options %}
-                        <option value="{{ opt }}">{{ opt }}</option>
+                        <option value="{{ opt }}" {% if opt == field.value %}selected{% endif %}>{{ opt }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -110,7 +110,7 @@
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
                     <select id="id_f_{{ field.key }}" name="f_{{ field.key }}" multiple class="form-select w-full" data-fkey="{{ field.key }}">
                         {% for opt in field.options %}
-                        <option value="{{ opt }}">{{ opt }}</option>
+                        <option value="{{ opt }}" {% if opt in field.values_list %}selected{% endif %}>{{ opt }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -120,7 +120,7 @@
                     <div class="flex flex-wrap gap-4 mt-1">
                         {% for opt in field.options %}
                         <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
-                            <input type="radio" name="f_{{ field.key }}" value="{{ opt }}" data-fkey="{{ field.key }}">
+                            <input type="radio" name="f_{{ field.key }}" value="{{ opt }}" {% if opt == field.value %}checked{% endif %} data-fkey="{{ field.key }}">
                             <span>{{ opt }}</span>
                         </label>
                         {% endfor %}
@@ -129,7 +129,7 @@
                 {% elif field.type == 'checkbox' or field.type == 'consent_check' %}
                 <div class="form-group">
                     <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="id_f_{{ field.key }}">
-                        <input type="checkbox" id="id_f_{{ field.key }}" name="f_{{ field.key }}" data-fkey="{{ field.key }}">
+                        <input type="checkbox" id="id_f_{{ field.key }}" name="f_{{ field.key }}" {% if field.checked %}checked{% endif %} data-fkey="{{ field.key }}">
                         <span>{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</span>
                     </label>
                 </div>
@@ -139,41 +139,41 @@
                     <input type="file" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
                 </div>
                 {% elif field.type == 'hidden' %}
-                <input type="hidden" name="f_{{ field.key }}" value="">
+                <input type="hidden" name="f_{{ field.key }}" value="{{ field.value }}">
                 {% elif field.type == 'repeating_group' %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }} (JSON array){% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" class="form-textarea w-full font-mono text-xs" data-fkey="{{ field.key }}"></textarea>
+                    <textarea id="id_f_{{ field.key }}" name="f_{{ field.key }}" rows="3" class="form-textarea w-full font-mono text-xs" data-fkey="{{ field.key }}">{{ field.value }}</textarea>
                 </div>
                 {% elif field.type == 'number' or field.type == 'decimal' or field.type == 'rating' %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <input type="number" step="{% if field.type == 'decimal' %}0.01{% else %}1{% endif %}" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                    <input type="number" step="{% if field.type == 'decimal' %}0.01{% else %}1{% endif %}" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full" data-fkey="{{ field.key }}">
                 </div>
                 {% elif field.type == 'email' %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <input type="email" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                    <input type="email" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full" data-fkey="{{ field.key }}">
                 </div>
                 {% elif field.type == 'date' %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <input type="date" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                    <input type="date" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full" data-fkey="{{ field.key }}">
                 </div>
                 {% elif field.type == 'datetime' %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <input type="datetime-local" id="id_f_{{ field.key }}" name="f_{{ field.key }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                    <input type="datetime-local" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full" data-fkey="{{ field.key }}">
                 </div>
                 {% elif field.type == 'signature_pad' %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }} (Typed Signature){% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" placeholder="Type full legal name" class="form-input w-full" data-fkey="{{ field.key }}">
+                    <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" placeholder="Type full legal name" class="form-input w-full" data-fkey="{{ field.key }}">
                 </div>
                 {% else %}
                 <div class="form-group">
                     <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
-                    <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" placeholder="{{ field.placeholder }}" class="form-input w-full" data-fkey="{{ field.key }}">
+                    <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" placeholder="{{ field.placeholder }}" class="form-input w-full" data-fkey="{{ field.key }}">
                     {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
                 </div>
                 {% endif %}
