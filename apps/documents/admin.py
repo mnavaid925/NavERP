@@ -75,6 +75,12 @@ from apps.documents.models.MobileDocumentAccess.MobileNotifications import Mobil
 from apps.documents.models.WorkflowAutomation.DocumentWebhookTriggers import (
     DocumentWebhookTrigger,
 )
+from apps.documents.models.ElectronicForms import (
+    ElectronicForm,
+    ElectronicFormSubmission,
+    FormDocumentRule,
+    FormWorkflowStep,
+)
 from apps.documents.models.ArchivalPreservation import (
     ArchivalPackage,
     ArchivePolicy,
@@ -773,6 +779,74 @@ class ArchiveRetrievalRequestAdmin(admin.ModelAdmin):
         if getattr(request, "resolver_match", None) and request.resolver_match.url_name.endswith("_changelist"):
             return qs.defer("passcode_hash", "business_justification", "rejection_reason", "notes")
         return qs
+
+
+@admin.register(ElectronicForm)
+class ElectronicFormAdmin(admin.ModelAdmin):
+    list_display = ("number", "title", "category", "status", "version_number", "allow_anonymous_public", "allow_kiosk_mode", "submission_count", "tenant")
+    list_filter = ("category", "status", "allow_anonymous_public", "allow_kiosk_mode", "tenant")
+    list_select_related = ("tenant", "department", "owner")
+    search_fields = ("number", "title", "slug")
+    exclude = ("passcode_hash", "public_token")
+    readonly_fields = (
+        "number",
+        "version_number",
+        "published_at",
+        "public_token_prefix",
+        "view_count",
+        "start_count",
+        "submission_count",
+        "created_at",
+        "updated_at",
+    )
+
+    @admin.display(description="Public Token (Prefix)")
+    def public_token_prefix(self, obj):
+        if not obj or not obj.public_token:
+            return "—"
+        return f"{obj.public_token[:8]}…"
+
+
+@admin.register(ElectronicFormSubmission)
+class ElectronicFormSubmissionAdmin(admin.ModelAdmin):
+    list_display = ("number", "form", "submission_channel", "status", "validation_status", "submitter_name", "submitted_at", "tenant")
+    list_filter = ("submission_channel", "status", "validation_status", "tenant")
+    list_select_related = ("tenant", "form", "submitter_user")
+    search_fields = ("number", "submitter_name", "submitter_email", "offline_client_id")
+    exclude = ("resume_token_hash",)
+    readonly_fields = (
+        "number",
+        "form_version_snapshot",
+        "submission_hash",
+        "started_at",
+        "submitted_at",
+        "completed_at",
+        "completion_seconds",
+        "total_visible_fields",
+        "answered_fields_count",
+        "field_completion_pct",
+        "consent_timestamp",
+        "created_at",
+        "updated_at",
+    )
+
+
+@admin.register(FormDocumentRule)
+class FormDocumentRuleAdmin(admin.ModelAdmin):
+    list_display = ("number", "name", "form", "trigger_event", "output_mode", "output_format", "priority", "is_active", "tenant")
+    list_filter = ("trigger_event", "output_mode", "output_format", "is_active", "tenant")
+    list_select_related = ("tenant", "form", "template")
+    search_fields = ("number", "name", "title_pattern")
+    readonly_fields = ("number", "created_at", "updated_at")
+
+
+@admin.register(FormWorkflowStep)
+class FormWorkflowStepAdmin(admin.ModelAdmin):
+    list_display = ("number", "form", "step_order", "name", "step_type", "assignment_mode", "sla_hours", "is_active", "tenant")
+    list_filter = ("step_type", "assignment_mode", "is_active", "tenant")
+    list_select_related = ("tenant", "form", "assignee_user", "assignee_role", "assignee_org_unit")
+    search_fields = ("number", "name", "assignee_field_key")
+    readonly_fields = ("number", "created_at", "updated_at")
 
 
 
