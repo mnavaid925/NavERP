@@ -133,6 +133,9 @@ from apps.documents.urls.MobileDocumentAccess import (
 from apps.documents.urls.ArchivalPreservation import (
     urlpatterns as archival_preservation_urls,
 )
+from apps.documents.urls.ElectronicForms import (
+    urlpatterns as electronic_forms_urls,
+)
 
 app_name = "documents"
 
@@ -182,4 +185,5 @@ urlpatterns = (
     + integration_hub_urls
     + mobile_document_access_urls
     + archival_preservation_urls
+    + electronic_forms_urls
 )
