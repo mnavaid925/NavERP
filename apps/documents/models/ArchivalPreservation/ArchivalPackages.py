@@ -326,6 +326,8 @@ class ArchivalPackage(TenantNumbered):
             models.Index(fields=["tenant", "anchor_status"], name="doc_daip_tnt_anch_idx"),
             models.Index(fields=["tenant", "document"], name="doc_daip_tnt_doc_idx"),
             models.Index(fields=["tenant", "-created_at"], name="doc_daip_tnt_at_idx"),
+            models.Index(fields=["tenant", "-is_worm_locked", "-created_at"], name="doc_daip_tnt_wl_at_idx"),
+            models.Index(fields=["tenant", "worm_mode", "vault_lock_state"], name="doc_daip_tnt_wm_vl_idx"),
         ]
 
     def __str__(self):
