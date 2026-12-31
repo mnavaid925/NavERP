@@ -213,6 +213,7 @@ class ArchivePolicy(TenantNumbered):
             models.Index(fields=["tenant", "trigger_type"], name="doc_darc_tnt_trg_idx"),
             models.Index(fields=["tenant", "is_active"], name="doc_darc_tnt_act_idx"),
             models.Index(fields=["tenant", "target_volume"], name="doc_darc_tnt_vol_idx"),
+            models.Index(fields=["tenant", "priority", "code"], name="doc_darc_tnt_pri_cd_idx"),
         ]
 
     def __str__(self):
