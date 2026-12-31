@@ -15,7 +15,6 @@ from apps.core.utils import write_audit_log
 from apps.documents.forms.ArchivalPreservation.ArchivalPackages import ArchivalPackageForm
 from apps.documents.models.ArchivalPreservation.ArchivalPackages import ArchivalPackage
 from apps.documents.models.ArchivalPreservation.ArchivePolicies import ArchivePolicy
-from apps.documents.models.AuditReporting.DocumentAuditTrails import DocumentAuditTrail
 from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentLegalHold
 from apps.documents.models.StorageRepository.StorageVolumes import StorageVolume
 from apps.documents.views._common import (
@@ -24,25 +23,19 @@ from apps.documents.views._common import (
     paginate_queryset,
     parse_int_param,
 )
+from apps.documents.views.ArchivalPreservation._audit import record_archival_audit
 
 
 def _record_dms_audit(request, package, action_type, details=None, is_success=True, failure_reason=""):
-    doc = package.document if package and package.document_id else None
-    user = request.user if request.user.is_authenticated else None
-    DocumentAuditTrail.objects.create(
+    return record_archival_audit(
+        request,
         tenant=request.tenant,
-        document=doc,
+        document=package.document if package and package.document_id else None,
         version=package.version if package and package.version_id else None,
-        document_number_snapshot=doc.number if doc else "",
-        document_title_snapshot=doc.title if doc else "",
-        actor=user,
-        actor_email_snapshot=(user.email if user else "") or "",
         action_type=action_type,
+        details=details,
         is_success=is_success,
-        failure_reason=failure_reason[:100],
-        ip_address=request.META.get("REMOTE_ADDR") or None,
-        user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:500],
-        details_json=details or {},
+        failure_reason=failure_reason,
     )
 
 
