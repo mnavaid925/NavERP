@@ -16,6 +16,8 @@ class ArchiveRetrievalRequest(TenantNumbered):
 
     NUMBER_PREFIX = "DRHY"
 
+    USABLE_GRANT_STATUSES = ("approved", "rehydrating", "ready")
+
     REQUEST_TYPE_CHOICES = (
         ("search_preview", "Search Preview"),
         ("temporary_rehydration", "Temporary Rehydration"),
@@ -221,11 +223,14 @@ class ArchiveRetrievalRequest(TenantNumbered):
     @property
     def is_grant_usable(self):
         return (
-            self.is_grant_active
+            self.status in self.USABLE_GRANT_STATUSES
+            and self.is_grant_active
             and self.revoked_at is None
             and bool(self.passcode_hash)
+            and bool(self.grant_expires_at)
             and not self.is_grant_expired
             and not self.is_grant_exhausted
+            and self.archival_package.oais_status not in ("quarantined", "destroyed")
         )
 
     def _allocate_access_token(self):
