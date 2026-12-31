@@ -104,4 +104,7 @@ class ArchiveGrantIssueForm(forms.Form):
         required=False,
         widget=forms.NumberInput(attrs={"class": "form-input w-full", "min": "1", "max": "100"}),
     )
-    allow_download = forms.BooleanField(required=False)
+    allow_download = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check"}),
+    )
