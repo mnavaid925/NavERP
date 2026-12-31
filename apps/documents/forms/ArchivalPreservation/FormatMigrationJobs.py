@@ -62,10 +62,25 @@ class FormatMigrationJobForm(TenantUniqueMixin, TenantModelForm):
         tenant = getattr(self, "tenant", None)
         if tenant is not None:
             self.fields["document"].queryset = Document.objects.filter(tenant=tenant).order_by("number", "title")
-            versions_qs = DocumentVersion.objects.filter(tenant=tenant).select_related("document").order_by("document__number", "-major_number", "-minor_number")
+            versions_qs = (
+                DocumentVersion.objects.filter(tenant=tenant)
+                .select_related("document")
+                .defer("extracted_text")
+                .order_by("document__number", "-major_number", "-minor_number")
+            )
             self.fields["source_version"].queryset = versions_qs
             self.fields["target_version"].queryset = versions_qs
-            self.fields["archival_package"].queryset = ArchivalPackage.objects.filter(tenant=tenant).order_by("-created_at")
+            if not self.is_bound:
+                version_choices = [("", self.fields["source_version"].empty_label)] + [
+                    (v.pk, str(v)) for v in versions_qs
+                ]
+                self.fields["source_version"].widget.choices = version_choices
+                self.fields["target_version"].widget.choices = version_choices
+            self.fields["archival_package"].queryset = (
+                ArchivalPackage.objects.filter(tenant=tenant)
+                .defer("anchor_proof_json", "premis_events_json", "premis_agents_json", "premis_rights_json", "bag_manifest_json")
+                .order_by("-created_at")
+            )
             self.fields["policy"].queryset = ArchivePolicy.objects.filter(tenant=tenant).order_by("code")
 
     def clean_validation_report_json(self):
