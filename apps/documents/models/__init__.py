@@ -83,6 +83,12 @@ from apps.documents.models.ArchivalPreservation import (
     ArchiveRetrievalRequest,
     FormatMigrationJob,
 )
+from apps.documents.models.ElectronicForms import (
+    ElectronicForm,
+    ElectronicFormSubmission,
+    FormDocumentRule,
+    FormWorkflowStep,
+)
 
 __all__ = [
     "Document",
@@ -142,4 +148,8 @@ __all__ = [
     "ArchivalPackage",
     "FormatMigrationJob",
     "ArchiveRetrievalRequest",
+    "ElectronicForm",
+    "ElectronicFormSubmission",
+    "FormDocumentRule",
+    "FormWorkflowStep",
 ]
