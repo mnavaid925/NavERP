@@ -40,7 +40,6 @@ class ElectronicFormForm(TenantUniqueMixin, TenantModelForm):
             "allow_mobile_intake",
             "allow_kiosk_mode",
             "allow_anonymous_public",
-            "require_passcode",
             "kiosk_auto_reset_seconds",
             "kiosk_idle_timeout_seconds",
             "allow_save_and_resume",
@@ -94,7 +93,9 @@ class ElectronicFormForm(TenantUniqueMixin, TenantModelForm):
         self.fields["process_definition"].queryset = DocumentProcessDefinition.objects.filter(tenant=tenant).order_by("name")
         self.fields["default_kiosk_device"].queryset = MobileDevice.objects.filter(tenant=tenant).order_by("device_name")
         self.fields["consent_purpose"].queryset = ConsentPurpose.objects.filter(tenant=tenant).order_by("name")
-        self.fields["notification_rule"].queryset = NotificationRule.objects.filter(tenant=tenant).order_by("name")
+        self.fields["notification_rule"].queryset = (
+            NotificationRule.objects.filter(tenant=tenant).select_related("channel").order_by("name")
+        )
         self.fields["department"].queryset = OrgUnit.objects.filter(tenant=tenant).order_by("name")
 
         for fname, field in self.fields.items():
@@ -188,14 +189,15 @@ class ElectronicFormPasscodeForm(forms.Form):
 
     passcode = forms.CharField(
         required=False,
-        min_length=4,
+        min_length=8,
         max_length=64,
         widget=forms.PasswordInput(render_value=False, attrs={"class": "form-input w-full", "autocomplete": "new-password"}),
         label="New Passcode",
+        help_text="Minimum 8 characters. Rotating the passcode invalidates existing unlocked sessions.",
     )
     confirm_passcode = forms.CharField(
         required=False,
-        min_length=4,
+        min_length=8,
         max_length=64,
         widget=forms.PasswordInput(render_value=False, attrs={"class": "form-input w-full", "autocomplete": "new-password"}),
         label="Confirm Passcode",
@@ -213,7 +215,7 @@ class ElectronicFormPasscodeForm(forms.Form):
         if clear:
             return cleaned
         if not p1:
-            self.add_error("passcode", "Enter a passcode (min 4 characters) or select clear.")
+            self.add_error("passcode", "Enter a passcode (min 8 characters) or select clear.")
         elif p1 != p2:
             self.add_error("confirm_passcode", "Passcodes do not match.")
         return cleaned
