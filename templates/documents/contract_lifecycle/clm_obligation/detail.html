@@ -8,11 +8,11 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_obligation_list' %}">Obligations</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>{{ obj.number }}</span>
         </div>
         <h1 class="page-title flex items-center gap-3 flex-wrap">
@@ -32,10 +32,12 @@
             <i data-lucide="arrow-left"></i>
             <span>Back to List</span>
         </a>
+        {% if can_edit %}
         <a href="{% url 'documents:clm_obligation_edit' obj.pk %}" class="btn btn-primary">
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
+        {% endif %}
     </div>
 </div>
 
@@ -142,14 +144,16 @@
                 <div class="flex justify-between gap-2"><span class="text-muted">Linked Task (13.8)</span><span>{% if obj.task %}{{ obj.task.number }}{% else %}—{% endif %}</span></div>
                 <div class="flex justify-between gap-2"><span class="text-muted">Completed By</span><span>{% if obj.completed_by %}{{ obj.completed_by.get_full_name|default:obj.completed_by.username }}{% else %}—{% endif %}</span></div>
                 <div class="flex justify-between gap-2 text-xs"><span class="text-muted">Completed At</span><span class="font-mono">{% if obj.completed_at %}{{ obj.completed_at|date:"Y-m-d H:i" }}{% else %}—{% endif %}</span></div>
-                <div class="flex justify-between gap-2"><span class="text-muted">Recurrence Count</span><span class="font-mono">{{ obj.recurrence_count }}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Recurrence Count</span><span class="font-mono">{{ obj.recurrence_count }} <span class="text-xs text-muted font-sans">(manual rollover)</span></span></div>
             </div>
         </div>
 
         <div class="card">
             <div class="card-header"><span class="font-semibold">Actions</span></div>
             <div class="card-body space-y-2">
+                {% if can_edit %}
                 <a href="{% url 'documents:clm_obligation_edit' obj.pk %}" class="btn btn-outline w-full">Edit Obligation</a>
+                {% endif %}
                 {% if can_delete %}
                 <form method="post" action="{% url 'documents:clm_obligation_delete' obj.pk %}" onsubmit="return confirm('Delete obligation {{ obj.number|escapejs }}?');">
                     {% csrf_token %}
