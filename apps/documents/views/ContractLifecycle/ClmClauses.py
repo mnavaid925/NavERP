@@ -238,16 +238,19 @@ def clm_clause_edit(request, pk):
                 if locked_obj.is_locked:
                     messages.error(request, f"Clause {locked_obj.number} is locked and cannot be edited.")
                     return redirect("documents:clm_clause_detail", pk=locked_obj.pk)
-                updated = form.save()
+                allowed_fields = list(form.Meta.fields)
+                for field_name in allowed_fields:
+                    setattr(locked_obj, field_name, form.cleaned_data[field_name])
+                locked_obj.save(update_fields=[*allowed_fields, "updated_at"])
                 write_audit_log(
                     request.user,
-                    updated,
+                    locked_obj,
                     "update",
-                    changes={"code": updated.code, "version": updated.version},
+                    changes={"code": locked_obj.code, "version": locked_obj.version},
                     tenant=request.tenant,
                 )
-            messages.success(request, f"Clause {updated.number} updated.")
-            return redirect("documents:clm_clause_detail", pk=updated.pk)
+            messages.success(request, f"Clause {locked_obj.number} updated.")
+            return redirect("documents:clm_clause_detail", pk=locked_obj.pk)
     else:
         form = ClmClauseForm(instance=obj, tenant=request.tenant)
 
