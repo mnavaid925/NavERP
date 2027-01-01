@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CLM Negotiation &amp; Redlining — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
+            <span>/</span>
+            <span>Negotiation &amp; Redlining</span>
+        </div>
+        <h1 class="page-title">Negotiation &amp; Redlining Rounds</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:clm_contract_list' %}" class="btn btn-outline">
+            <i data-lucide="file-signature"></i>
+            <span>Contracts</span>
+        </a>
+        <a href="{% url 'documents:clm_clause_list' %}" class="btn btn-outline">
+            <i data-lucide="book-open"></i>
+            <span>Clauses</span>
+        </a>
+        <a href="{% url 'documents:clm_dashboard' %}" class="btn btn-outline">
+            <i data-lucide="bar-chart-3"></i>
+            <span>Analytics</span>
+        </a>
+        <a href="{% url 'documents:clm_negotiation_round_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Round</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Note:</strong> Tracks negotiation turns ("ball in court"), playbook deviation positions, bounded local <code>difflib</code> comparisons, and external 13.8 <code>DocumentShare</code> links. Live MS Word Track-Changes add-in sync is not active in this build.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="git-compare"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.total|default:0 }}</div>
+            <div class="stat-label">Total Rounds</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="message-square"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.open|default:0 }}</div>
+            <div class="stat-label">Open / Internal Review</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="send"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.waiting_counterparty|default:0 }}</div>
+            <div class="stat-label">With Counterparty</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alert-triangle"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.high_deviation|default:0 }}</div>
+            <div class="stat-label">High / Critical Risk</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="timer"></i></div>
+        <div>
+            <div class="stat-value">{% if stats.avg_turnaround_hours is not None %}{{ stats.avg_turnaround_hours }}h{% else %}—{% endif %}</div>
+            <div class="stat-label">Avg Turnaround</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DRED-, title, contract, email..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_contract">Contract</label>
+                <select id="id_contract" name="contract" class="form-select w-full">
+                    <option value="">All Contracts</option>
+                    {% for c in contracts_qs %}
+                    <option value="{{ c.pk }}" {% if contract_param == c.pk|stringformat:"d" %}selected{% endif %}>{{ c.number }} — {{ c.title|truncatechars:36 }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_party_turn">Ball in Court</label>
+                <select id="id_party_turn" name="party_turn" class="form-select w-full">
+                    <option value="">Either Party</option>
+                    {% for val, label in party_turn_choices %}
+                    <option value="{{ val }}" {% if party_turn == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_playbook_position_used">Playbook Position</label>
+                <select id="id_playbook_position_used" name="playbook_position_used" class="form-select w-full">
+                    <option value="">All Positions</option>
+                    {% for val, label in playbook_position_choices %}
+                    <option value="{{ val }}" {% if playbook_position_used == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_deviation_risk">Deviation Risk</label>
+                <select id="id_deviation_risk" name="deviation_risk" class="form-select w-full">
+                    <option value="">All Risk Levels</option>
+                    {% for val, label in risk_level_choices %}
+                    <option value="{{ val }}" {% if deviation_risk == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:clm_negotiation_round_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="font-semibold">Negotiation Rounds ({{ total_count }})</span></div>
+    {% if rounds %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Round</th>
+                    <th>Contract</th>
+                    <th>Title</th>
+                    <th>Turn</th>
+                    <th>Playbook Position</th>
+                    <th>Risk</th>
+                    <th>Turnaround</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in rounds %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        <a href="{% url 'documents:clm_negotiation_round_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a>
+                        <div class="text-muted">Round #{{ item.round_number }}</div>
+                    </td>
+                    <td class="text-xs whitespace-nowrap">
+                        <a href="{% url 'documents:clm_contract_detail' item.contract.pk %}" class="font-mono text-brand hover:underline">{{ item.contract.number }}</a>
+                    </td>
+                    <td>
+                        <div class="font-medium text-sm">{{ item.title }}</div>
+                        <div class="text-xs text-muted">{% if item.clause %}{{ item.clause.code }}{% else %}General{% endif %}</div>
+                    </td>
+                    <td class="text-xs">{{ item.get_party_turn_display }}</td>
+                    <td><span class="badge {{ item.position_badge }}">{{ item.get_playbook_position_used_display }}</span></td>
+                    <td><span class="badge {{ item.risk_badge }}">{{ item.get_deviation_risk_display }}</span></td>
+                    <td class="font-mono text-xs">{% if item.turnaround_hours is not None %}{{ item.turnaround_hours }}h{% else %}—{% endif %}</td>
+                    <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:clm_negotiation_round_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:clm_negotiation_round_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            {% if is_clm_admin %}
+                            <form method="post" action="{% url 'documents:clm_negotiation_round_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete negotiation round {{ item.number|escapejs }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_param %}&amp;contract={{ contract_param|urlencode }}{% endif %}{% if party_turn %}&amp;party_turn={{ party_turn|urlencode }}{% endif %}{% if playbook_position_used %}&amp;playbook_position_used={{ playbook_position_used|urlencode }}{% endif %}{% if deviation_risk %}&amp;deviation_risk={{ deviation_risk|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        {% endif %}
+        <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_param %}&amp;contract={{ contract_param|urlencode }}{% endif %}{% if party_turn %}&amp;party_turn={{ party_turn|urlencode }}{% endif %}{% if playbook_position_used %}&amp;playbook_position_used={{ playbook_position_used|urlencode }}{% endif %}{% if deviation_risk %}&amp;deviation_risk={{ deviation_risk|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="git-compare"></i>
+        <p>No negotiation rounds match your filters.</p>
+        <a href="{% url 'documents:clm_negotiation_round_create' %}" class="btn btn-primary mt-2">Log First Round</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
