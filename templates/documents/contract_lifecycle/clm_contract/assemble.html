@@ -94,7 +94,8 @@
 
                 <div class="flex justify-end gap-2">
                     <a href="{{ cancel_url }}" class="btn btn-outline">Cancel</a>
-                    <button type="submit" class="btn btn-primary">Assemble Contract</button>
+                    <button type="submit" name="mode" value="preview" class="btn btn-outline">Preview</button>
+                    <button type="submit" name="mode" value="assemble" class="btn btn-primary">Assemble Contract</button>
                 </div>
             </form>
         </div>
@@ -120,8 +121,14 @@
         </div>
         {% if assembled_preview %}
         <div class="card">
-            <div class="card-header"><span class="font-semibold">Preview Output</span></div>
-            <div class="card-body">
+            <div class="card-header">
+                <span class="font-semibold">Preview Output (Not Saved)</span>
+                {% if assembled_preview.truncated %}<span class="badge badge-amber">Truncated</span>{% endif %}
+            </div>
+            <div class="card-body space-y-2">
+                {% if assembled_preview.missing_clauses %}
+                <div class="text-xs text-amber-700 dark:text-amber-300">Blank text for selected tier: {{ assembled_preview.missing_clauses|join:", " }}</div>
+                {% endif %}
                 <pre class="whitespace-pre-wrap text-xs font-mono max-h-96 overflow-y-auto">{{ assembled_preview.assembled_text }}</pre>
             </div>
         </div>
