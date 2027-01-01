@@ -99,7 +99,7 @@
                     <div class="text-xs text-muted uppercase">Notice Deadline</div>
                     <div>
                         {% if obj.notice_deadline %}{{ obj.notice_deadline }} ({{ obj.renewal_notice_days }}d){% else %}—{% endif %}
-                        {% if obj.in_notice_window %}<span class="badge badge-amber ml-1">In Window</span>{% endif %}
+                        {% if obj.in_notice_window %}<span class="badge badge-amber ms-1">In Window</span>{% endif %}
                     </div>
                 </div>
                 <div>
@@ -225,7 +225,7 @@
                             <td><span class="badge {{ o.type_badge }}">{{ o.get_obligation_type_display }}</span></td>
                             <td class="text-xs whitespace-nowrap">
                                 {% if o.due_date %}{{ o.due_date }}{% else %}—{% endif %}
-                                {% if o.is_overdue %}<span class="badge badge-red ml-1">Overdue</span>{% elif o.in_alert_window %}<span class="badge badge-amber ml-1">Alert</span>{% endif %}
+                                {% if o.is_overdue %}<span class="badge badge-red ms-1">Overdue</span>{% elif o.in_alert_window %}<span class="badge badge-amber ms-1">Alert</span>{% endif %}
                             </td>
                             <td><span class="badge {{ o.risk_badge }}">{{ o.get_risk_level_display }}</span></td>
                             <td><span class="badge {{ o.status_badge }}">{{ o.get_status_display }}</span></td>
