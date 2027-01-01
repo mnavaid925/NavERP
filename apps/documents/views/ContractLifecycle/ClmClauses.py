@@ -1,5 +1,8 @@
-from django.db import transaction
+import json
+
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
+from django.http import HttpResponseForbidden
 from django.urls import reverse
 
 from apps.documents.forms.ContractLifecycle.ClmClauses import ClmClauseForm
@@ -45,7 +48,7 @@ def clm_clause_list(request):
     valid_statuses = {val for val, _ in ClmClause.STATUS_CHOICES}
     valid_risks = {val for val, _ in ClmClause.RISK_LEVEL_CHOICES}
 
-    qs = base_qs.select_related("parent_clause", "escalation_role", "owner").defer(
+    qs = base_qs.defer(
         "preferred_text",
         "fallback_tier_1_text",
         "fallback_tier_2_text",
@@ -107,7 +110,8 @@ def clm_clause_list(request):
         }
     )
 
-    total_count = qs.count()
+    has_filters = any((q, category, status, risk_level, jurisdiction, is_pre_approved, is_mandatory))
+    total_count = qs.count() if has_filters else stats["total"]
     page_obj = paginate_queryset(qs, request, per_page=15, total_count=total_count)
 
     return render(
@@ -136,30 +140,39 @@ def clm_clause_list(request):
 
 @login_required
 def clm_clause_create(request):
+    if request.tenant is None:
+        return HttpResponseForbidden("Select a tenant workspace before creating clauses.")
     if request.method == "POST":
         form = ClmClauseForm(request.POST, tenant=request.tenant)
         if form.is_valid():
-            with transaction.atomic():
-                obj = form.save(commit=False)
-                obj.tenant = request.tenant
-                obj.owner = request.user
-                obj.save()
-                write_audit_log(
-                    request.user,
-                    obj,
-                    "create",
-                    changes={"number": obj.number, "code": obj.code},
-                    tenant=request.tenant,
-                )
-                log_document_event(
-                    request.tenant,
-                    "contract_created",
-                    actor=request.user,
-                    request=request,
-                    details={"clause_number": obj.number, "clause_code": obj.code},
-                )
-            messages.success(request, f"Clause {obj.number} created.")
-            return redirect("documents:clm_clause_detail", pk=obj.pk)
+            try:
+                with transaction.atomic():
+                    obj = form.save(commit=False)
+                    obj.tenant = request.tenant
+                    obj.owner = request.user
+                    obj.save()
+                    write_audit_log(
+                        request.user,
+                        obj,
+                        "create",
+                        changes={"number": obj.number, "code": obj.code},
+                        tenant=request.tenant,
+                    )
+                    log_document_event(
+                        request.tenant,
+                        "contract_created",
+                        actor=request.user,
+                        request=request,
+                        details={"clause_number": obj.number, "clause_code": obj.code},
+                    )
+                messages.success(request, f"Clause {obj.number} created.")
+                return redirect("documents:clm_clause_detail", pk=obj.pk)
+            except IntegrityError:
+                code_val = (form.cleaned_data.get("code") or "").strip().upper()
+                if ClmClause.objects.filter(tenant=request.tenant, code=code_val).exists():
+                    form.add_error("code", "A clause with this code already exists in this workspace.")
+                else:
+                    raise
     else:
         form = ClmClauseForm(tenant=request.tenant)
 
@@ -199,6 +212,14 @@ def clm_clause_detail(request, pk):
         obj.preferred_text,
         {"jurisdiction": obj.jurisdiction},
     )
+    deviation_triggers_pretty = (
+        json.dumps(obj.deviation_triggers, indent=2, sort_keys=True)
+        if obj.deviation_triggers
+        else ""
+    )
+    has_numeric_thresholds = bool(
+        isinstance(obj.deviation_triggers, dict) and obj.deviation_triggers.get("numeric_thresholds")
+    )
     is_admin = _is_clm_admin(request.user)
     return render(
         request,
@@ -208,8 +229,10 @@ def clm_clause_detail(request, pk):
             "child_variants": child_variants,
             "recent_rounds": recent_rounds,
             "deviation_preview": deviation_preview,
+            "deviation_triggers_pretty": deviation_triggers_pretty,
+            "has_numeric_thresholds": has_numeric_thresholds,
             "allowed_transitions": ALLOWED_CLAUSE_TRANSITIONS.get(obj.status, ()),
-            "can_edit": not obj.is_locked,
+            "can_edit": not obj.is_locked and obj.status != "approved",
             "can_delete": is_admin and not obj.is_locked,
             "is_clm_admin": is_admin,
         },
@@ -222,35 +245,59 @@ def clm_clause_edit(request, pk):
     if obj.is_locked:
         messages.error(request, f"Clause {obj.number} is locked and cannot be edited until unlocked by an admin.")
         return redirect("documents:clm_clause_detail", pk=obj.pk)
+    if obj.status == "approved":
+        messages.error(request, f"Clause {obj.number} is approved. Reopen clause as draft before editing.")
+        return redirect("documents:clm_clause_detail", pk=obj.pk)
 
     if request.method == "POST":
         form = ClmClauseForm(request.POST, instance=obj, tenant=request.tenant)
         if form.is_valid():
-            with transaction.atomic():
-                locked_obj = (
-                    ClmClause.objects.select_for_update()
-                    .filter(tenant=request.tenant, pk=obj.pk)
-                    .first()
-                )
-                if locked_obj is None:
-                    messages.error(request, "Clause not found.")
-                    return redirect("documents:clm_clause_list")
-                if locked_obj.is_locked:
-                    messages.error(request, f"Clause {locked_obj.number} is locked and cannot be edited.")
-                    return redirect("documents:clm_clause_detail", pk=locked_obj.pk)
-                allowed_fields = list(form.Meta.fields)
-                for field_name in allowed_fields:
-                    setattr(locked_obj, field_name, form.cleaned_data[field_name])
-                locked_obj.save(update_fields=[*allowed_fields, "updated_at"])
-                write_audit_log(
-                    request.user,
-                    locked_obj,
-                    "update",
-                    changes={"code": locked_obj.code, "version": locked_obj.version},
-                    tenant=request.tenant,
-                )
-            messages.success(request, f"Clause {locked_obj.number} updated.")
-            return redirect("documents:clm_clause_detail", pk=locked_obj.pk)
+            try:
+                with transaction.atomic():
+                    locked_obj = (
+                        ClmClause.objects.select_for_update()
+                        .filter(tenant=request.tenant, pk=obj.pk)
+                        .first()
+                    )
+                    if locked_obj is None:
+                        messages.error(request, "Clause not found.")
+                        return redirect("documents:clm_clause_list")
+                    if locked_obj.is_locked:
+                        messages.error(request, f"Clause {locked_obj.number} is locked and cannot be edited.")
+                        return redirect("documents:clm_clause_detail", pk=locked_obj.pk)
+                    if locked_obj.status == "approved":
+                        messages.error(
+                            request,
+                            f"Clause {locked_obj.number} is approved. Reopen clause as draft before editing.",
+                        )
+                        return redirect("documents:clm_clause_detail", pk=locked_obj.pk)
+                    allowed_fields = list(form.Meta.fields)
+                    changed_fields = []
+                    for field_name in allowed_fields:
+                        new_val = form.cleaned_data[field_name]
+                        if getattr(locked_obj, field_name) != new_val:
+                            changed_fields.append(field_name)
+                        setattr(locked_obj, field_name, new_val)
+                    locked_obj.save(update_fields=[*allowed_fields, "updated_at"])
+                    write_audit_log(
+                        request.user,
+                        locked_obj,
+                        "update",
+                        changes={"changed_fields": changed_fields},
+                        tenant=request.tenant,
+                    )
+                messages.success(request, f"Clause {locked_obj.number} updated.")
+                return redirect("documents:clm_clause_detail", pk=locked_obj.pk)
+            except IntegrityError:
+                code_val = (form.cleaned_data.get("code") or "").strip().upper()
+                if (
+                    ClmClause.objects.filter(tenant=request.tenant, code=code_val)
+                    .exclude(pk=obj.pk)
+                    .exists()
+                ):
+                    form.add_error("code", "A clause with this code already exists in this workspace.")
+                else:
+                    raise
     else:
         form = ClmClauseForm(instance=obj, tenant=request.tenant)
 
@@ -302,6 +349,9 @@ def clm_clause_transition(request, pk):
         )
         if action not in valid_actions:
             messages.error(request, "Invalid clause action.")
+            return redirect("documents:clm_clause_detail", pk=obj.pk)
+        if obj.is_locked and action != "unlock":
+            messages.error(request, f"Clause {obj.number} is locked. Unlock it before changing status.")
             return redirect("documents:clm_clause_detail", pk=obj.pk)
         old_status = obj.status
         if action in ("lock", "unlock"):
