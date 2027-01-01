@@ -234,6 +234,13 @@ class ClmContractForm(TenantUniqueMixin, TenantModelForm):
             elif ver.document_id != doc.pk:
                 self.add_error("active_version", "Active version must belong to the linked Document.")
 
+        wf = cleaned.get("approval_workflow")
+        if wf is not None:
+            if doc is None:
+                self.add_error("approval_workflow", "Select a linked Document before setting an approval workflow.")
+            elif wf.document_id != doc.pk:
+                self.add_error("approval_workflow", "Approval workflow must belong to the linked Document.")
+
         connector = cleaned.get("esign_connector")
         if connector is not None and connector.connector_family != "esignature":
             self.add_error("esign_connector", "Selected connector must belong to the eSignature family.")
@@ -322,17 +329,25 @@ class ClmContractAssembleForm(forms.Form):
         raw = (self.cleaned_data.get("tokens_json") or "").strip()
         if not raw:
             return {}
+        if len(raw) > 32_768:
+            raise forms.ValidationError("Tokens JSON cannot exceed 32,768 characters.")
         try:
             parsed = json.loads(raw)
         except ValueError:
             raise forms.ValidationError("Tokens must be valid JSON.")
         if not isinstance(parsed, dict):
             raise forms.ValidationError("Tokens JSON must be an object mapping keys to scalar values.")
+        if len(parsed) > 100:
+            raise forms.ValidationError("Tokens JSON cannot contain more than 100 keys.")
         for key, val in parsed.items():
-            if not isinstance(key, str):
-                raise forms.ValidationError("Token keys must be strings.")
-            if isinstance(val, (dict, list)):
-                raise forms.ValidationError(f"Token '{key}' must be a scalar value (no nested objects or lists).")
+            if not isinstance(key, str) or len(key) > 64:
+                raise forms.ValidationError("Token keys must be strings up to 64 characters.")
+            if isinstance(val, bool) or not isinstance(val, (str, int, float, type(None))):
+                raise forms.ValidationError(
+                    f"Token '{key}' must be a string, number, or null (no booleans, objects, or lists)."
+                )
+            if isinstance(val, str) and len(val) > 2_000:
+                raise forms.ValidationError(f"Token '{key}' value cannot exceed 2,000 characters.")
         return parsed
 
     def clean(self):
@@ -390,10 +405,12 @@ class ClmContractEnvelopeForm(TenantUniqueMixin, TenantModelForm):
 
     def __init__(self, *args, can_edit_esign_connector: bool = True, **kwargs):
         self.can_edit_esign_connector = can_edit_esign_connector
-        self._original_envelope_status = (
-            kwargs.get("instance").external_envelope_status if kwargs.get("instance") is not None else "not_sent"
-        )
         super().__init__(*args, **kwargs)
+        self._original_envelope_status = (
+            self.instance.external_envelope_status
+            if self.instance is not None and self.instance.pk
+            else "not_sent"
+        )
         tenant = self.tenant
         inst = self.instance if self.instance and self.instance.pk else None
         if self.can_edit_esign_connector:
