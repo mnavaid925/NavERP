@@ -136,6 +136,7 @@ class ClmClause(TenantNumbered):
             models.Index(fields=["tenant", "risk_level"], name="doc_dcls_tnt_rsk_idx"),
             models.Index(fields=["tenant", "jurisdiction"], name="doc_dcls_tnt_jur_idx"),
             models.Index(fields=["tenant", "owner"], name="doc_dcls_tnt_own_idx"),
+            models.Index(fields=["tenant", "category", "code"], name="doc_dcls_tnt_cat_cod_idx"),
         ]
 
     def __str__(self):
@@ -174,7 +175,7 @@ class ClmClause(TenantNumbered):
             if not isinstance(self.applicable_contract_types, list):
                 errors["applicable_contract_types"] = "Applicable contract types must be a JSON list."
             else:
-                invalid = [ct for ct in self.applicable_contract_types if ct not in VALID_CONTRACT_TYPES]
+                invalid = [ct for ct in self.applicable_contract_types if not isinstance(ct, str) or ct not in VALID_CONTRACT_TYPES]
                 if invalid:
                     errors["applicable_contract_types"] = f"Invalid contract types: {', '.join(map(str, invalid))}."
 
