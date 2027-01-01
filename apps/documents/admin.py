@@ -87,6 +87,12 @@ from apps.documents.models.ArchivalPreservation import (
     ArchiveRetrievalRequest,
     FormatMigrationJob,
 )
+from apps.documents.models.ContractLifecycle import (
+    ClmClause,
+    ClmContract,
+    ClmNegotiationRound,
+    ClmObligation,
+)
 
 
 @admin.register(Document)
@@ -885,6 +891,86 @@ class FormWorkflowStepAdmin(admin.ModelAdmin):
         qs = super().get_queryset(request)
         if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
             return qs.defer("description", "condition_json")
+        return qs
+
+
+@admin.register(ClmClause)
+class ClmClauseAdmin(admin.ModelAdmin):
+    list_display = ("number", "code", "title", "category", "jurisdiction", "risk_level", "status", "is_locked", "usage_count", "tenant")
+    list_filter = ("category", "risk_level", "status", "is_pre_approved", "is_mandatory", "is_locked", "tenant")
+    list_select_related = ("tenant", "owner", "parent_clause", "escalation_role")
+    search_fields = ("number", "code", "title", "jurisdiction")
+    readonly_fields = ("number", "superseded_at", "usage_count", "created_at", "updated_at")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer(
+                "preferred_text",
+                "fallback_tier_1_text",
+                "fallback_tier_2_text",
+                "walk_away_position",
+                "guidance_notes",
+                "deviation_triggers",
+            )
+        return qs
+
+
+@admin.register(ClmContract)
+class ClmContractAdmin(admin.ModelAdmin):
+    list_display = ("number", "title", "contract_type", "direction", "lifecycle_stage", "execution_method", "external_envelope_status", "risk_tier", "risk_score", "expiration_date", "tenant")
+    list_filter = ("contract_type", "direction", "lifecycle_stage", "execution_method", "external_envelope_status", "risk_tier", "term_type", "tenant")
+    list_select_related = ("tenant", "counterparty", "owner", "currency", "org_unit")
+    search_fields = ("number", "title", "external_envelope_id", "source_ref_number")
+    readonly_fields = (
+        "number",
+        "notice_deadline",
+        "risk_score",
+        "risk_tier",
+        "submitted_for_review_at",
+        "negotiation_started_at",
+        "approved_at",
+        "sent_for_signature_at",
+        "executed_at",
+        "terminated_at",
+        "created_at",
+        "updated_at",
+    )
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer("selected_clauses_json", "assembly_notes", "termination_reason")
+        return qs
+
+
+@admin.register(ClmNegotiationRound)
+class ClmNegotiationRoundAdmin(admin.ModelAdmin):
+    list_display = ("number", "contract", "round_number", "title", "party_turn", "playbook_position_used", "deviation_risk", "status", "turnaround_hours", "tenant")
+    list_filter = ("party_turn", "playbook_position_used", "deviation_risk", "status", "tenant")
+    list_select_related = ("tenant", "contract", "clause", "submitted_by")
+    search_fields = ("number", "title", "counterparty_contact_name", "counterparty_contact_email")
+    readonly_fields = ("number", "round_number", "diff_summary", "opened_at", "responded_at", "turnaround_hours", "created_at", "updated_at")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer("baseline_text", "proposed_text", "diff_summary", "change_rationale", "decision_notes")
+        return qs
+
+
+@admin.register(ClmObligation)
+class ClmObligationAdmin(admin.ModelAdmin):
+    list_display = ("number", "contract", "title", "obligation_type", "responsible_party", "due_date", "alert_trigger_date", "risk_level", "status", "tenant")
+    list_filter = ("obligation_type", "responsible_party", "frequency", "risk_level", "status", "tenant")
+    list_select_related = ("tenant", "contract", "owner", "currency")
+    search_fields = ("number", "title", "sla_metric_target")
+    readonly_fields = ("number", "alert_trigger_date", "completed_at", "recurrence_count", "created_at", "updated_at")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer("description", "evidence_notes", "notes")
         return qs
 
 
