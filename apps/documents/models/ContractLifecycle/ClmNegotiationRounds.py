@@ -246,7 +246,12 @@ class ClmNegotiationRound(TenantNumbered):
 
     def save(self, *args, **kwargs):
         if not self.round_number and self.tenant_id and self.contract_id:
+            from apps.documents.models.ContractLifecycle.ClmContracts import ClmContract
+
             with transaction.atomic():
+                ClmContract.objects.select_for_update().filter(
+                    tenant_id=self.tenant_id, pk=self.contract_id
+                ).values_list("pk", flat=True).first()
                 max_round = (
                     ClmNegotiationRound.objects.filter(
                         tenant_id=self.tenant_id, contract_id=self.contract_id
@@ -254,6 +259,10 @@ class ClmNegotiationRound(TenantNumbered):
                     or 0
                 )
                 self.round_number = max_round + 1
+                baseline_src, proposed_src = self._effective_texts()
+                self.diff_summary = compute_redline_diff(baseline_src, proposed_src)["diff_text"]
+                self.turnaround_hours = compute_turnaround_hours(self.opened_at, self.responded_at)
+                return super().save(*args, **kwargs)
         baseline_src, proposed_src = self._effective_texts()
         self.diff_summary = compute_redline_diff(baseline_src, proposed_src)["diff_text"]
         self.turnaround_hours = compute_turnaround_hours(self.opened_at, self.responded_at)
