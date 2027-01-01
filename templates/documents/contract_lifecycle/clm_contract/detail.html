@@ -8,11 +8,11 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_contract_list' %}">Contracts</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>{{ obj.number }}</span>
         </div>
         <h1 class="page-title flex items-center gap-3 flex-wrap">
@@ -27,10 +27,12 @@
             <i data-lucide="arrow-left"></i>
             <span>Back to List</span>
         </a>
+        {% if can_assemble %}
         <a href="{% url 'documents:clm_contract_assemble' obj.pk %}" class="btn btn-outline">
             <i data-lucide="layers"></i>
             <span>Assemble</span>
         </a>
+        {% endif %}
         <a href="{% url 'documents:clm_negotiation_round_create' %}?contract={{ obj.pk }}" class="btn btn-outline">
             <i data-lucide="git-compare"></i>
             <span>Add Redline</span>
@@ -39,10 +41,12 @@
             <i data-lucide="clipboard-plus"></i>
             <span>Add Obligation</span>
         </a>
+        {% if can_edit %}
         <a href="{% url 'documents:clm_contract_edit' obj.pk %}" class="btn btn-primary">
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
+        {% endif %}
     </div>
 </div>
 
@@ -116,7 +120,9 @@
         <div class="card">
             <div class="card-header">
                 <span class="font-semibold">Assembled Clauses Snapshot ({{ obj.selected_clauses_json|length }})</span>
+                {% if can_assemble %}
                 <a href="{% url 'documents:clm_contract_assemble' obj.pk %}" class="btn btn-outline btn-sm">Re-Assemble</a>
+                {% endif %}
             </div>
             {% if obj.selected_clauses_json %}
             <div class="table-wrap">
@@ -136,7 +142,7 @@
                             <td class="font-mono text-xs whitespace-nowrap">{{ item.code|default:item.number }}</td>
                             <td class="text-sm font-medium">{{ item.title }}</td>
                             <td class="font-mono text-xs">v{{ item.version }}</td>
-                            <td><span class="badge badge-slate">{{ item.tier }}</span></td>
+                            <td><span class="badge badge-slate">{{ item.tier|cut:"_"|title }}</span></td>
                             <td class="text-xs text-muted">{{ item.text_excerpt|truncatechars:100 }}</td>
                         </tr>
                         {% endfor %}
@@ -277,8 +283,8 @@
                 </div>
                 <div>
                     <div class="text-xs text-muted uppercase font-semibold mb-1">Retention &amp; Legal Holds (13.9)</div>
-                    {% if active_holds %}
-                    <div class="mb-1"><span class="badge badge-red">{{ active_holds|length }} Active Hold(s)</span></div>
+                    {% if active_holds_count %}
+                    <div class="mb-1"><span class="badge badge-red">{{ active_holds_count }} Active Hold(s)</span></div>
                     {% endif %}
                     {% if retention_records %}
                     <ul class="space-y-1">
@@ -291,7 +297,7 @@
                     {% endif %}
                 </div>
                 <div>
-                    <div class="text-xs text-muted uppercase font-semibold mb-1">Archival Policies (event_contract_closed)</div>
+                    <div class="text-xs text-muted uppercase font-semibold mb-1">Archival Policies (Contract Closed)</div>
                     {% if archive_policies %}
                     <ul class="space-y-1">
                         {% for ap in archive_policies %}
@@ -299,7 +305,7 @@
                         {% endfor %}
                     </ul>
                     {% else %}
-                    <div class="text-xs text-muted">No active <code>event_contract_closed</code> archive policies.</div>
+                    <div class="text-xs text-muted">No active contract-closed archive policies.</div>
                     {% endif %}
                 </div>
             </div>
@@ -347,6 +353,7 @@
                 <span class="badge {{ obj.envelope_badge }}">{{ obj.get_external_envelope_status_display }}</span>
             </div>
             <div class="card-body">
+                {% if can_update_envelope %}
                 <form method="post" action="{% url 'documents:clm_contract_update_envelope' obj.pk %}" class="space-y-3">
                     {% csrf_token %}
                     <div class="form-group mb-0">
@@ -379,6 +386,7 @@
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ envelope_form.external_signing_url.id_for_label }}">External Signing URL</label>
                         {{ envelope_form.external_signing_url }}
+                        {% if envelope_form.external_signing_url.help_text %}<div class="text-xs text-muted mt-1">{{ envelope_form.external_signing_url.help_text }}</div>{% endif %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ envelope_form.certificate_document.id_for_label }}">Completion Certificate Doc</label>
@@ -386,9 +394,12 @@
                     </div>
                     <button type="submit" class="btn btn-outline w-full">Update Envelope Metadata</button>
                 </form>
+                {% else %}
+                <div class="text-sm text-muted">Envelope metadata is locked while contract is <strong>{{ obj.get_lifecycle_stage_display }}</strong>.</div>
+                {% endif %}
                 {% if obj.external_signing_url %}
                 <div class="mt-3 text-xs">
-                    <a href="{{ obj.external_signing_url }}" target="_blank" rel="noopener noreferrer" class="text-brand hover:underline break-all">Open Signing URL</a>
+                    <a href="{{ obj.external_signing_url }}" target="_blank" rel="noopener noreferrer" aria-label="Open Signing URL in new tab" class="text-brand hover:underline break-all">Open Signing URL</a>
                 </div>
                 {% endif %}
             </div>
@@ -418,7 +429,9 @@
         <div class="card">
             <div class="card-header"><span class="font-semibold">Actions</span></div>
             <div class="card-body space-y-2">
+                {% if can_edit %}
                 <a href="{% url 'documents:clm_contract_edit' obj.pk %}" class="btn btn-outline w-full">Edit Contract</a>
+                {% endif %}
                 {% if can_delete %}
                 <form method="post" action="{% url 'documents:clm_contract_delete' obj.pk %}" onsubmit="return confirm('Delete contract {{ obj.number|escapejs }} and its rounds/obligations?');">
                     {% csrf_token %}
