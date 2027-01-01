@@ -120,7 +120,8 @@ class ClmContractForm(TenantUniqueMixin, TenantModelForm):
             "source_ref_number": "Soft reference to an authoritative sibling contract record (no hard cross-app coupling).",
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, can_edit_esign_connector: bool = True, **kwargs):
+        self.can_edit_esign_connector = can_edit_esign_connector
         super().__init__(*args, **kwargs)
         tenant = self.tenant
         parent_qs = ClmContract.objects.filter(tenant=tenant).order_by("number")
@@ -135,9 +136,12 @@ class ClmContractForm(TenantUniqueMixin, TenantModelForm):
         self.fields["draft"].queryset = DocumentDraft.objects.filter(tenant=tenant).order_by("-updated_at")
         self.fields["intake_submission"].queryset = ElectronicFormSubmission.objects.filter(tenant=tenant).order_by("-created_at")
         self.fields["approval_workflow"].queryset = DocumentApprovalWorkflow.objects.filter(tenant=tenant).order_by("-created_at")
-        self.fields["esign_connector"].queryset = DocumentExternalConnector.objects.filter(
-            tenant=tenant, connector_family="esignature"
-        ).order_by("name")
+        if self.can_edit_esign_connector:
+            self.fields["esign_connector"].queryset = DocumentExternalConnector.objects.filter(
+                tenant=tenant, connector_family="esignature"
+            ).order_by("name")
+        else:
+            self.fields.pop("esign_connector", None)
         self.fields["counterparty"].queryset = Party.objects.filter(tenant=tenant).order_by("name")
         self.fields["org_unit"].queryset = OrgUnit.objects.filter(tenant=tenant).order_by("name")
         self.fields["legal_counsel"].queryset = User.objects.filter(tenant=tenant, is_active=True).order_by("username")
@@ -154,7 +158,7 @@ class ClmContractForm(TenantUniqueMixin, TenantModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        reject_foreign(self, cleaned, self.FK_FIELDS)
+        reject_foreign(self, cleaned, tuple(f for f in self.FK_FIELDS if f in self.fields))
 
         eff = cleaned.get("effective_date")
         exp = cleaned.get("expiration_date")
@@ -323,15 +327,19 @@ class ClmContractEnvelopeForm(TenantUniqueMixin, TenantModelForm):
             "certificate_document": forms.Select(attrs={"class": "form-select w-full"}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, can_edit_esign_connector: bool = True, **kwargs):
+        self.can_edit_esign_connector = can_edit_esign_connector
         self._original_envelope_status = (
             kwargs.get("instance").external_envelope_status if kwargs.get("instance") is not None else "not_sent"
         )
         super().__init__(*args, **kwargs)
         tenant = self.tenant
-        self.fields["esign_connector"].queryset = DocumentExternalConnector.objects.filter(
-            tenant=tenant, connector_family="esignature"
-        ).order_by("name")
+        if self.can_edit_esign_connector:
+            self.fields["esign_connector"].queryset = DocumentExternalConnector.objects.filter(
+                tenant=tenant, connector_family="esignature"
+            ).order_by("name")
+        else:
+            self.fields.pop("esign_connector", None)
         self.fields["certificate_document"].queryset = Document.objects.filter(tenant=tenant).order_by("number")
 
     def clean_external_signing_url(self):
@@ -339,7 +347,7 @@ class ClmContractEnvelopeForm(TenantUniqueMixin, TenantModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        reject_foreign(self, cleaned, self.FK_FIELDS)
+        reject_foreign(self, cleaned, tuple(f for f in self.FK_FIELDS if f in self.fields))
         connector = cleaned.get("esign_connector")
         if connector is not None and connector.connector_family != "esignature":
             self.add_error("esign_connector", "Selected connector must belong to the eSignature family.")
