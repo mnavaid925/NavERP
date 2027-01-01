@@ -35,6 +35,7 @@ from apps.documents.services.contract_lifecycle import (
     ALLOWED_STAGE_TRANSITIONS,
     MAX_CSV_ROWS,
     assemble_contract_text,
+    contract_deletion_block_reason,
     csv_safe,
     transition_contract_stage,
 )
@@ -411,6 +412,10 @@ def clm_contract_delete(request, pk):
             pk,
             queryset=ClmContract.objects.select_for_update(),
         )
+        block_reason = contract_deletion_block_reason(request.tenant, obj)
+        if block_reason:
+            messages.error(request, block_reason)
+            return redirect("documents:clm_contract_detail", pk=obj.pk)
         number = obj.number
         write_audit_log(request.user, obj, "delete", changes={"number": number}, tenant=request.tenant)
         obj.delete()
