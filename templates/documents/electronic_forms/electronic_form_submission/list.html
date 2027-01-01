@@ -24,14 +24,16 @@
             <i data-lucide="bar-chart-3"></i>
             <span>Analytics</span>
         </a>
-        <a href="{% url 'documents:electronic_form_submission_export' %}?format=csv&form={{ form_param|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline">
+        {% if is_form_admin %}
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=csv&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">
             <i data-lucide="download"></i>
             <span>Export CSV</span>
         </a>
-        <a href="{% url 'documents:electronic_form_submission_export' %}?format=json&form={{ form_param|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline">
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=json&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">
             <i data-lucide="braces"></i>
             <span>Export JSON</span>
         </a>
+        {% endif %}
         <a href="{% url 'documents:electronic_form_submission_create' %}" class="btn btn-primary">
             <i data-lucide="plus"></i>
             <span>New Submission</span>
@@ -167,12 +169,14 @@
                     </td>
                     <td>
                         <div class="table-actions">
-                            <a href="{% url 'documents:electronic_form_submission_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
-                            <a href="{% url 'documents:electronic_form_submission_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
-                            {% if user.is_superuser or user.is_tenant_admin %}
-                            <form method="post" action="{% url 'documents:electronic_form_submission_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete submission {{ item.number }}?');">
+                            <a href="{% url 'documents:electronic_form_submission_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
+                            {% if is_form_admin or item.submitter_user_id == user.pk %}{% if item.status == 'draft' or item.status == 'changes_requested' %}{% if not item.record_declaration_id %}
+                            <a href="{% url 'documents:electronic_form_submission_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            {% endif %}{% endif %}{% endif %}
+                            {% if is_form_admin %}
+                            <form method="post" action="{% url 'documents:electronic_form_submission_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete submission {{ item.number|escapejs }}?');">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
                             </form>
                             {% endif %}
                         </div>
@@ -184,15 +188,13 @@
     </div>
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="pagination">
-        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-        <div class="flex gap-2">
-            {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">Prev</a>
-            {% endif %}
-            {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">Next</a>
-            {% endif %}
-        </div>
+        <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}">Prev</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}&submission_channel={{ submission_channel|urlencode }}&validation_status={{ validation_status|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}">Next</a>
+        {% endif %}
     </div>
     {% endif %}
     {% else %}
