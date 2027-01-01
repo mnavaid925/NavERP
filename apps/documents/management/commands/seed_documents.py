@@ -3896,8 +3896,9 @@ class Command(BaseCommand):
                     clm_draft = DocumentDraft.objects.filter(tenant=tenant).order_by("pk").first()
                     clm_doc = Document.objects.filter(tenant=tenant).order_by("pk").first()
                     clm_ver_qs = DocumentVersion.objects.filter(tenant=tenant, document=clm_doc).order_by("pk") if clm_doc else DocumentVersion.objects.none()
-                    clm_ver_1 = clm_ver_qs.first()
-                    clm_ver_2 = clm_ver_qs[1] if clm_ver_qs.count() > 1 else None
+                    clm_vers = list(clm_ver_qs[:2])
+                    clm_ver_1 = clm_vers[0] if clm_vers else None
+                    clm_ver_2 = clm_vers[1] if len(clm_vers) > 1 else None
                     clm_wf = DocumentApprovalWorkflow.objects.filter(tenant=tenant, document=clm_doc).order_by("pk").first() if clm_doc else None
                     clm_rev = DocumentReviewComment.objects.filter(tenant=tenant, document=clm_doc).order_by("pk").first() if clm_doc else None
                     clm_share = DocumentShare.objects.filter(tenant=tenant, document=clm_doc).order_by("pk").first() if clm_doc else None
@@ -4618,6 +4619,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 "Document Management System seeding complete.\n"
-                "Tenant credentials notice: Log in as a tenant user/admin (e.g. admin_acme / password) to access records."
+                "Tenant credentials notice: Log in as a tenant user/admin (e.g. admin_acme / password) to access records. "
+                "The superuser 'admin' has tenant=None by design and sees empty tenant-scoped lists."
             )
         )
