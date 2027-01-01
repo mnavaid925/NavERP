@@ -14,6 +14,7 @@ from apps.documents.services.audit import log_document_event
 from apps.documents.services.contract_lifecycle import (
     ALLOWED_ROUND_TRANSITIONS,
     compute_redline_diff,
+    contract_deletion_block_reason,
     evaluate_deviation_triggers,
     recompute_contract_risk,
 )
@@ -305,14 +306,31 @@ def clm_negotiation_round_edit(request, pk):
 @tenant_admin_required
 @require_POST
 def clm_negotiation_round_delete(request, pk):
+    initial_row = (
+        ClmNegotiationRound.objects.filter(tenant=request.tenant, pk=pk)
+        .values_list("contract_id", flat=True)
+        .first()
+    )
+    if initial_row is None:
+        documents_object(request, ClmNegotiationRound, pk)  # raises 404 cleanly
     with transaction.atomic():
+        contract = (
+            ClmContract.objects.select_for_update()
+            .filter(tenant=request.tenant, pk=initial_row)
+            .first()
+        )
+        if contract is None:
+            documents_object(request, ClmNegotiationRound, pk)
         obj = documents_object(
             request,
             ClmNegotiationRound,
             pk,
-            queryset=ClmNegotiationRound.objects.select_for_update().select_related("contract"),
+            queryset=ClmNegotiationRound.objects.select_for_update().filter(contract_id=contract.pk),
         )
-        contract = obj.contract
+        block_reason = contract_deletion_block_reason(request.tenant, contract)
+        if block_reason:
+            messages.error(request, block_reason)
+            return redirect("documents:clm_negotiation_round_detail", pk=obj.pk)
         number = obj.number
         write_audit_log(request.user, obj, "delete", changes={"number": number}, tenant=request.tenant)
         obj.delete()
@@ -325,13 +343,27 @@ def clm_negotiation_round_delete(request, pk):
 @require_POST
 def clm_negotiation_round_decision(request, pk):
     form = ClmNegotiationDecisionForm(request.POST)
+    initial_contract_id = (
+        ClmNegotiationRound.objects.filter(tenant=request.tenant, pk=pk)
+        .values_list("contract_id", flat=True)
+        .first()
+    )
+    if initial_contract_id is None:
+        documents_object(request, ClmNegotiationRound, pk)  # raises 404 cleanly
 
     with transaction.atomic():
+        contract = (
+            ClmContract.objects.select_for_update()
+            .filter(tenant=request.tenant, pk=initial_contract_id)
+            .first()
+        )
+        if contract is None:
+            documents_object(request, ClmNegotiationRound, pk)
         obj = documents_object(
             request,
             ClmNegotiationRound,
             pk,
-            queryset=ClmNegotiationRound.objects.select_for_update().select_related("contract"),
+            queryset=ClmNegotiationRound.objects.select_for_update().filter(contract_id=contract.pk),
         )
         if not form.is_valid():
             messages.error(request, "Invalid decision request.")
@@ -346,19 +378,26 @@ def clm_negotiation_round_decision(request, pk):
 
         old_status = obj.status
         obj.status = target_status
+        update_fields = ["status", "updated_at"]
         if target_status in ("counterparty_response", "accepted", "rejected") and obj.responded_at is None:
             obj.responded_at = timezone.now()
+            update_fields.append("responded_at")
+            update_fields.append("turnaround_hours")
         if target_status in ClmNegotiationRound.CLOSED_STATUSES:
             obj.decided_by = request.user
+            update_fields.append("decided_by")
         if target_status == "sent_to_counterparty":
             obj.party_turn = "counterparty"
+            update_fields.append("party_turn")
         elif target_status in ("counterparty_response", "internal_review"):
             obj.party_turn = "internal"
+            update_fields.append("party_turn")
         if decision_notes:
             obj.decision_notes = decision_notes
-        obj.save()
+            update_fields.append("decision_notes")
+        obj.save(update_fields=update_fields)
 
-        recompute_contract_risk(obj.contract, save=True)
+        recompute_contract_risk(contract, save=True)
         write_audit_log(
             request.user,
             obj,
@@ -369,12 +408,12 @@ def clm_negotiation_round_decision(request, pk):
         log_document_event(
             request.tenant,
             "contract_stage_changed",
-            document=obj.contract.document,
-            version=obj.revised_version or obj.contract.active_version,
+            document=contract.document,
+            version=obj.revised_version or contract.active_version,
             actor=request.user,
             request=request,
             details={
-                "contract_number": obj.contract.number,
+                "contract_number": contract.number,
                 "round_number": obj.round_number,
                 "from_status": old_status,
                 "to_status": target_status,
