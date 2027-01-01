@@ -8,11 +8,11 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_negotiation_round_list' %}">Negotiations</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>{{ obj.number }}</span>
         </div>
         <h1 class="page-title flex items-center gap-3 flex-wrap">
@@ -31,10 +31,12 @@
             <i data-lucide="arrow-left"></i>
             <span>Back to List</span>
         </a>
+        {% if can_edit %}
         <a href="{% url 'documents:clm_negotiation_round_edit' obj.pk %}" class="btn btn-primary">
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
+        {% endif %}
     </div>
 </div>
 
@@ -182,7 +184,9 @@
         <div class="card">
             <div class="card-header"><span class="font-semibold">Actions</span></div>
             <div class="card-body space-y-2">
+                {% if can_edit %}
                 <a href="{% url 'documents:clm_negotiation_round_edit' obj.pk %}" class="btn btn-outline w-full">Edit Round</a>
+                {% endif %}
                 {% if can_delete %}
                 <form method="post" action="{% url 'documents:clm_negotiation_round_delete' obj.pk %}" onsubmit="return confirm('Delete negotiation round {{ obj.number|escapejs }}?');">
                     {% csrf_token %}
