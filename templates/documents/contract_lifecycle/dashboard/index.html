@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CLM Repository &amp; Analytics — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <span>CLM Analytics</span>
+        </div>
+        <h1 class="page-title">Contract Repository &amp; Analytics</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:clm_contract_list' %}" class="btn btn-outline">
+            <i data-lucide="file-signature"></i>
+            <span>Contracts</span>
+        </a>
+        <a href="{% url 'documents:clm_clause_list' %}" class="btn btn-outline">
+            <i data-lucide="book-open"></i>
+            <span>Clauses</span>
+        </a>
+        <a href="{% url 'documents:clm_negotiation_round_list' %}" class="btn btn-outline">
+            <i data-lucide="git-compare"></i>
+            <span>Redlines</span>
+        </a>
+        <a href="{% url 'documents:clm_execution_queue' %}" class="btn btn-outline">
+            <i data-lucide="pen-tool"></i>
+            <span>Execution Queue</span>
+        </a>
+        <a href="{% url 'documents:clm_obligation_list' %}" class="btn btn-outline">
+            <i data-lucide="clipboard-check"></i>
+            <span>Obligations</span>
+        </a>
+        <a href="{% url 'documents:clm_dashboard_export' %}" class="btn btn-primary">
+            <i data-lucide="download"></i>
+            <span>Export CSV</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Disclosure:</strong> Renewal notice windows and obligation overdue flags are computed live in-app as of {{ today }}; no automated outbound email/cron scheduler is active. Values stay blank (<code>—</code>) when source inputs are absent (<code>NULL != 0</code>).
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="file-signature"></i></div>
+        <div>
+            <div class="stat-value">{{ summary.total_contracts|default:0 }}</div>
+            <div class="stat-label">Total Contracts ({{ summary.active_contracts|default:0 }} active)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="calendar-clock"></i></div>
+        <div>
+            <div class="stat-value">{{ summary.notice_window_count|default:0 }}</div>
+            <div class="stat-label">In Renewal Notice Window</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alert-triangle"></i></div>
+        <div>
+            <div class="stat-value">{{ obligation_stats.overdue|default:0 }}</div>
+            <div class="stat-label">Overdue Obligations ({{ obligation_stats.breached|default:0 }} breached)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="shield-alert"></i></div>
+        <div>
+            <div class="stat-value">{{ summary.high_risk_count|default:0 }}</div>
+            <div class="stat-label">High / Critical Risk Contracts</div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div class="card">
+        <div class="card-header"><span class="font-semibold">Cycle-Time Performance (Days)</span></div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+            <div class="p-3 rounded bg-slate-50 dark:bg-slate-900">
+                <div class="text-2xl font-semibold font-mono">{% if cycle_metrics.avg_total_cycle_days is not None %}{{ cycle_metrics.avg_total_cycle_days }}{% else %}—{% endif %}</div>
+                <div class="text-xs text-muted mt-1">Avg Created → Executed</div>
+            </div>
+            <div class="p-3 rounded bg-slate-50 dark:bg-slate-900">
+                <div class="text-2xl font-semibold font-mono">{% if cycle_metrics.avg_review_to_approval_days is not None %}{{ cycle_metrics.avg_review_to_approval_days }}{% else %}—{% endif %}</div>
+                <div class="text-xs text-muted mt-1">Avg Review → Approval</div>
+            </div>
+            <div class="p-3 rounded bg-slate-50 dark:bg-slate-900">
+                <div class="text-2xl font-semibold font-mono">{% if cycle_metrics.avg_sign_to_execute_days is not None %}{{ cycle_metrics.avg_sign_to_execute_days }}{% else %}—{% endif %}</div>
+                <div class="text-xs text-muted mt-1">Avg Sent → Executed</div>
+            </div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header"><span class="font-semibold">Negotiation &amp; Playbook Deviations</span></div>
+        <div class="card-body grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+            <div class="p-3 rounded bg-slate-50 dark:bg-slate-900">
+                <div class="text-2xl font-semibold font-mono">{% if negotiation_metrics.avg_rounds_per_contract is not None %}{{ negotiation_metrics.avg_rounds_per_contract }}{% else %}—{% endif %}</div>
+                <div class="text-xs text-muted mt-1">Avg Rounds / Contract ({{ negotiation_metrics.total_rounds }})</div>
+            </div>
+            <div class="p-3 rounded bg-slate-50 dark:bg-slate-900">
+                <div class="text-2xl font-semibold font-mono">{% if negotiation_metrics.deviation_rate_pct is not None %}{{ negotiation_metrics.deviation_rate_pct }}%{% else %}—{% endif %}</div>
+                <div class="text-xs text-muted mt-1">Deviation Rate ({{ negotiation_metrics.deviation_count }})</div>
+            </div>
+            <div class="p-3 rounded bg-slate-50 dark:bg-slate-900">
+                <div class="text-2xl font-semibold font-mono">{% if negotiation_metrics.avg_turnaround_hours is not None %}{{ negotiation_metrics.avg_turnaround_hours }}h{% else %}—{% endif %}</div>
+                <div class="text-xs text-muted mt-1">Avg Round Turnaround</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+    {% for win in expiring_windows %}
+    <div class="card">
+        <div class="card-header">
+            <span class="font-semibold">Expiring: {{ win.label }}</span>
+            <span class="badge badge-amber">{{ win.count }}</span>
+        </div>
+        <div class="card-body">
+            {% if win.by_currency %}
+            <ul class="space-y-2 text-sm">
+                {% for row in win.by_currency %}
+                <li class="flex justify-between gap-2">
+                    <span class="font-mono text-xs">{{ row.currency }} ({{ row.count }})</span>
+                    <span class="font-mono text-xs">
+                        TCV: {% if row.tcv_sum is not None %}{{ row.tcv_sum|floatformat:2 }}{% else %}—{% endif %}
+                        / ACV: {% if row.acv_sum is not None %}{{ row.acv_sum|floatformat:2 }}{% else %}—{% endif %}
+                    </span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="text-sm text-muted">No active contracts expiring in this window.</div>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div class="card">
+        <div class="card-header">
+            <span class="font-semibold">Lifecycle Stage Breakdown</span>
+            <a href="{% url 'documents:clm_contract_list' %}" class="btn btn-outline btn-sm">Open Repository</a>
+        </div>
+        <div class="card-body">
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {% for s in stage_breakdown %}
+                <a href="{% url 'documents:clm_contract_list' %}?lifecycle_stage={{ s.stage }}" class="flex items-center justify-between p-2 rounded border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900">
+                    <span class="badge {{ s.badge }}">{{ s.label }}</span>
+                    <span class="font-mono text-sm font-semibold">{{ s.count }}</span>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header">
+            <span class="font-semibold">Open Financial Exposure by Currency</span>
+            <a href="{% url 'documents:clm_obligation_list' %}" class="btn btn-outline btn-sm">All Obligations</a>
+        </div>
+        <div class="card-body">
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4 text-xs">
+                <div class="p-2 rounded bg-slate-50 dark:bg-slate-900 text-center"><div class="text-lg font-mono font-semibold">{{ obligation_stats.due_soon_30|default:0 }}</div><div class="text-muted">Due 30d</div></div>
+                <div class="p-2 rounded bg-slate-50 dark:bg-slate-900 text-center"><div class="text-lg font-mono font-semibold">{{ obligation_stats.in_alert_window|default:0 }}</div><div class="text-muted">Alert Window</div></div>
+                <div class="p-2 rounded bg-slate-50 dark:bg-slate-900 text-center"><div class="text-lg font-mono font-semibold">{{ obligation_stats.at_risk|default:0 }}</div><div class="text-muted">At Risk</div></div>
+            </div>
+            {% if exposure_by_currency %}
+            <ul class="space-y-2 text-sm">
+                {% for row in exposure_by_currency %}
+                <li class="flex justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-1 last:border-b-0">
+                    <span class="font-mono">{{ row.currency }} ({{ row.count }} obligation{{ row.count|pluralize }})</span>
+                    <span class="font-mono font-semibold">{{ row.exposure_sum|floatformat:2 }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="text-sm text-muted">No quantified open financial exposure recorded.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="card">
+        <div class="card-header">
+            <span class="font-semibold">Contracts Inside Renewal Notice Window</span>
+            <a href="{% url 'documents:clm_contract_list' %}?expiring_window=notice" class="btn btn-outline btn-sm">View All</a>
+        </div>
+        {% if notice_contracts %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr><th>Contract</th><th>Counterparty</th><th>Notice By</th><th>Expires</th></tr>
+                </thead>
+                <tbody>
+                    {% for c in notice_contracts %}
+                    <tr>
+                        <td class="whitespace-nowrap"><a href="{% url 'documents:clm_contract_detail' c.pk %}" class="font-mono text-xs text-brand hover:underline">{{ c.number }}</a><div class="text-xs">{{ c.title|truncatechars:35 }}</div></td>
+                        <td class="text-xs">{% if c.counterparty %}{{ c.counterparty.name }}{% else %}—{% endif %}</td>
+                        <td class="text-xs font-mono"><span class="badge badge-amber">{{ c.notice_deadline }}</span></td>
+                        <td class="text-xs font-mono">{{ c.expiration_date }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="card-body text-sm text-muted">No active contracts are currently inside their renewal notice window.</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <span class="font-semibold">Urgent Obligations &amp; Breaches</span>
+            <a href="{% url 'documents:clm_obligation_list' %}?due_window=overdue" class="btn btn-outline btn-sm">Overdue Queue</a>
+        </div>
+        {% if urgent_obligations %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr><th>Obligation</th><th>Contract</th><th>Due</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                    {% for o in urgent_obligations %}
+                    <tr>
+                        <td class="whitespace-nowrap"><a href="{% url 'documents:clm_obligation_detail' o.pk %}" class="font-mono text-xs text-brand hover:underline">{{ o.number }}</a><div class="text-xs">{{ o.title|truncatechars:32 }}</div></td>
+                        <td class="font-mono text-xs">{% if o.contract %}<a href="{% url 'documents:clm_contract_detail' o.contract.pk %}" class="text-brand hover:underline">{{ o.contract.number }}</a>{% else %}—{% endif %}</td>
+                        <td class="text-xs font-mono">{% if o.due_date %}{{ o.due_date }}{% else %}—{% endif %}</td>
+                        <td><span class="badge {{ o.status_badge }}">{{ o.get_status_display }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="card-body text-sm text-muted">No overdue, at-risk, or due-soon obligations.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
