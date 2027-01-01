@@ -20,18 +20,22 @@
         </h1>
     </div>
     <div class="page-actions flex-wrap">
+        {% if is_form_admin %}
         <a href="{% url 'documents:electronic_form_builder' obj.pk %}" class="btn btn-primary">
             <i data-lucide="layout-template"></i>
             <span>Open Designer</span>
         </a>
+        {% endif %}
         <a href="{% url 'documents:electronic_form_preview' obj.pk %}" class="btn btn-outline">
             <i data-lucide="play"></i>
             <span>Preview</span>
         </a>
+        {% if is_form_admin %}
         <a href="{% url 'documents:electronic_form_edit' obj.pk %}" class="btn btn-outline">
             <i data-lucide="pencil"></i>
             <span>Edit Settings</span>
         </a>
+        {% endif %}
         <a href="{% url 'documents:electronic_form_analytics' %}?form={{ obj.pk }}" class="btn btn-outline">
             <i data-lucide="bar-chart-3"></i>
             <span>Analytics</span>
@@ -95,7 +99,7 @@
                     <div>
                         <dt class="text-xs text-muted uppercase">Accent Color</dt>
                         <dd class="mt-1 flex items-center gap-2">
-                            <span class="inline-block w-4 h-4 rounded border border-slate-300" style="background:{{ obj.accent_color }};"></span>
+                            <span class="inline-block w-4 h-4 rounded border border-slate-300 dark:border-slate-600" style="background:{{ obj.accent_color }};"></span>
                             <span class="font-mono text-xs">{{ obj.accent_color }}</span>
                         </dd>
                     </div>
@@ -145,8 +149,8 @@
         <div class="card">
             <div class="card-header">
                 <span class="font-semibold">Document Generation Rules ({{ rule_count }})</span>
-                {% if user.is_superuser or user.is_tenant_admin %}
-                <a href="{% url 'documents:form_document_rule_create' %}?form={{ obj.pk }}" class="btn btn-outline text-xs">Add Rule</a>
+                {% if is_form_admin %}
+                <a href="{% url 'documents:form_document_rule_create' %}?form={{ obj.pk }}" class="btn btn-outline btn-sm">Add Rule</a>
                 {% endif %}
             </div>
             {% if doc_rules %}
@@ -177,8 +181,8 @@
         <div class="card">
             <div class="card-header">
                 <span class="font-semibold">Workflow Routing Steps ({{ step_count }})</span>
-                {% if user.is_superuser or user.is_tenant_admin %}
-                <a href="{% url 'documents:form_workflow_step_create' %}?form={{ obj.pk }}" class="btn btn-outline text-xs">Add Step</a>
+                {% if is_form_admin %}
+                <a href="{% url 'documents:form_workflow_step_create' %}?form={{ obj.pk }}" class="btn btn-outline btn-sm">Add Step</a>
                 {% endif %}
             </div>
             {% if workflow_steps %}
@@ -210,7 +214,7 @@
         <div class="card">
             <div class="card-header">
                 <span class="font-semibold">Recent Submissions</span>
-                <a href="{% url 'documents:electronic_form_submission_list' %}?form={{ obj.pk }}" class="btn btn-outline text-xs">View All</a>
+                <a href="{% url 'documents:electronic_form_submission_list' %}?form={{ obj.pk }}" class="btn btn-outline btn-sm">View All</a>
             </div>
             {% if recent_submissions %}
             <div class="table-wrap">
@@ -245,7 +249,11 @@
                 <div>
                     <div class="text-xs text-muted uppercase mb-1">Web Public Intake</div>
                     {% if obj.status == 'published' and obj.allow_anonymous_public and obj.allow_web_intake %}
-                    <a href="{{ public_intake_url }}" class="text-brand text-xs break-all hover:underline" target="_blank" rel="noopener">{{ public_intake_url }}</a>
+                        {% if is_form_admin %}
+                        <a href="{{ public_intake_url }}" class="text-brand text-xs break-all hover:underline" target="_blank" rel="noopener">{{ public_intake_url }}</a>
+                        {% else %}
+                        <span class="font-mono text-xs text-muted">{{ public_token_prefix }} (full URL restricted to tenant admins)</span>
+                        {% endif %}
                     {% else %}
                     <span class="badge badge-muted">Disabled (requires Published + Anonymous Public + Web)</span>
                     {% endif %}
@@ -253,8 +261,12 @@
                 <div>
                     <div class="text-xs text-muted uppercase mb-1">Kiosk Intake</div>
                     {% if obj.status == 'published' and obj.allow_kiosk_mode %}
-                    <a href="{{ kiosk_intake_url }}" class="text-brand text-xs break-all hover:underline" target="_blank" rel="noopener">{{ kiosk_intake_url }}</a>
-                    <div class="text-xs text-muted mt-1">Auto-reset: {{ obj.kiosk_auto_reset_seconds }}s &middot; Idle: {{ obj.kiosk_idle_timeout_seconds }}s</div>
+                        {% if is_form_admin %}
+                        <a href="{{ kiosk_intake_url }}" class="text-brand text-xs break-all hover:underline" target="_blank" rel="noopener">{{ kiosk_intake_url }}</a>
+                        {% else %}
+                        <span class="font-mono text-xs text-muted">{{ public_token_prefix }} (full URL restricted to tenant admins)</span>
+                        {% endif %}
+                        <div class="text-xs text-muted mt-1">Auto-reset: {{ obj.kiosk_auto_reset_seconds }}s &middot; Idle: {{ obj.kiosk_idle_timeout_seconds }}s</div>
                     {% else %}
                     <span class="badge badge-muted">Disabled (requires Published + Kiosk Mode)</span>
                     {% endif %}
@@ -285,15 +297,23 @@
             <div class="card-body">
                 <form method="post" action="{% url 'documents:electronic_form_set_passcode' obj.pk %}" class="space-y-3">
                     {% csrf_token %}
+                    {% if passcode_form.non_field_errors %}
+                    <div class="form-error">{{ passcode_form.non_field_errors }}</div>
+                    {% endif %}
                     {% for field in passcode_form %}
                     {% if field.field.widget.input_type == 'checkbox' %}
-                    <label class="inline-flex items-center gap-2 text-xs cursor-pointer" for="{{ field.id_for_label }}">
-                        {{ field }}<span>{{ field.label }}</span>
-                    </label>
+                    <div>
+                        <label class="inline-flex items-center gap-2 text-xs cursor-pointer" for="{{ field.id_for_label }}">
+                            {{ field }}<span>{{ field.label }}</span>
+                        </label>
+                        {% if field.errors %}<div class="form-error">{{ field.errors }}</div>{% endif %}
+                    </div>
                     {% else %}
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
                         {{ field }}
+                        {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
+                        {% if field.errors %}<div class="form-error">{{ field.errors }}</div>{% endif %}
                     </div>
                     {% endif %}
                     {% endfor %}
@@ -324,7 +344,7 @@
                     <button type="submit" class="btn btn-outline w-full">Archive Form</button>
                 </form>
                 {% endif %}
-                <form method="post" action="{% url 'documents:electronic_form_delete' obj.pk %}" onsubmit="return confirm('Permanently delete {{ obj.number }}?');">
+                <form method="post" action="{% url 'documents:electronic_form_delete' obj.pk %}" onsubmit="return confirm('Permanently delete {{ obj.number|escapejs }}?');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-danger w-full">Delete Form</button>
                 </form>
