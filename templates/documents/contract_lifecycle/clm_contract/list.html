@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CLM Contract Repository — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
+            <span>/</span>
+            <span>Contracts</span>
+        </div>
+        <h1 class="page-title">Contract Repository</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:clm_clause_list' %}" class="btn btn-outline">
+            <i data-lucide="book-open"></i>
+            <span>Clauses</span>
+        </a>
+        <a href="{% url 'documents:clm_negotiation_round_list' %}" class="btn btn-outline">
+            <i data-lucide="git-compare"></i>
+            <span>Redlines</span>
+        </a>
+        <a href="{% url 'documents:clm_execution_queue' %}" class="btn btn-outline">
+            <i data-lucide="pen-tool"></i>
+            <span>Execution Queue</span>
+        </a>
+        <a href="{% url 'documents:clm_obligation_list' %}" class="btn btn-outline">
+            <i data-lucide="clipboard-check"></i>
+            <span>Obligations</span>
+        </a>
+        <a href="{% url 'documents:clm_dashboard' %}" class="btn btn-outline">
+            <i data-lucide="bar-chart-3"></i>
+            <span>Analytics</span>
+        </a>
+        <a href="{% url 'documents:clm_contract_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Contract</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Note:</strong> Search covers contract fields and linked document version text. Authoritative commercial agreements in CRM, SCM, Procurement, Sales, HRM, Assets, and Projects remain in their owning modules and connect via soft reference pointers.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="file-signature"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.total|default:0 }}</div>
+            <div class="stat-label">Total Contracts</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.active|default:0 }}</div>
+            <div class="stat-label">Active / Executed</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="pen-tool"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.pending_signature|default:0 }}</div>
+            <div class="stat-label">Pending Signature</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="calendar-clock"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.expiring_60|default:0 }}</div>
+            <div class="stat-label">Expiring (60d)</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alert-triangle"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.high_risk|default:0 }}</div>
+            <div class="stat-label">High / Critical Risk</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search (incl. version text)</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DCLM-, title, party, text..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_contract_type">Type</label>
+                <select id="id_contract_type" name="contract_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in contract_type_choices %}
+                    <option value="{{ val }}" {% if contract_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_direction">Direction</label>
+                <select id="id_direction" name="direction" class="form-select w-full">
+                    <option value="">All Directions</option>
+                    {% for val, label in direction_choices %}
+                    <option value="{{ val }}" {% if direction == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_lifecycle_stage">Lifecycle Stage</label>
+                <select id="id_lifecycle_stage" name="lifecycle_stage" class="form-select w-full">
+                    <option value="">All Stages</option>
+                    {% for val, label in lifecycle_stage_choices %}
+                    <option value="{{ val }}" {% if lifecycle_stage == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_execution_method">Execution Method</label>
+                <select id="id_execution_method" name="execution_method" class="form-select w-full">
+                    <option value="">All Methods</option>
+                    {% for val, label in execution_method_choices %}
+                    <option value="{{ val }}" {% if execution_method == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_risk_tier">Risk Tier</label>
+                <select id="id_risk_tier" name="risk_tier" class="form-select w-full">
+                    <option value="">All Tiers</option>
+                    {% for val, label in risk_tier_choices %}
+                    <option value="{{ val }}" {% if risk_tier == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_expiring_window">Renewal / Expiry Window</label>
+                <select id="id_expiring_window" name="expiring_window" class="form-select w-full">
+                    <option value="">Any Window</option>
+                    <option value="30" {% if expiring_window == "30" %}selected{% endif %}>Expiring in 30 Days</option>
+                    <option value="60" {% if expiring_window == "60" %}selected{% endif %}>Expiring in 60 Days</option>
+                    <option value="90" {% if expiring_window == "90" %}selected{% endif %}>Expiring in 90 Days</option>
+                    <option value="notice" {% if expiring_window == "notice" %}selected{% endif %}>Inside Notice Window</option>
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_source_module">Source Module</label>
+                <select id="id_source_module" name="source_module" class="form-select w-full">
+                    <option value="">All Sources</option>
+                    {% for val, label in source_module_choices %}
+                    <option value="{{ val }}" {% if source_module == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:clm_contract_list' %}" class="btn btn-outline">Reset</a>
+                <a href="{% url 'documents:clm_dashboard_export' %}" class="btn btn-outline">Export CSV</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <span class="font-semibold">Contracts ({{ total_count }})</span>
+    </div>
+    {% if contracts %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Contract</th>
+                    <th>Counterparty</th>
+                    <th>Direction</th>
+                    <th>Stage</th>
+                    <th>Value (TCV)</th>
+                    <th>Expires / Notice</th>
+                    <th>Risk</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in contracts %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        <a href="{% url 'documents:clm_contract_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a>
+                    </td>
+                    <td>
+                        <div class="font-medium">{{ item.title }}</div>
+                        <div class="text-xs text-muted">{{ item.get_contract_type_display }}{% if item.parent_contract %} · Child of {{ item.parent_contract.number }}{% endif %}</div>
+                    </td>
+                    <td class="text-sm">{% if item.counterparty %}{{ item.counterparty.name }}{% else %}—{% endif %}</td>
+                    <td><span class="badge {{ item.direction_badge }}">{{ item.get_direction_display }}</span></td>
+                    <td>
+                        <span class="badge {{ item.stage_badge }}">{{ item.get_lifecycle_stage_display }}</span>
+                    </td>
+                    <td class="text-sm font-mono whitespace-nowrap">
+                        {% if item.total_contract_value is not None %}
+                            {% if item.currency %}{{ item.currency.code }} {% endif %}{{ item.total_contract_value|floatformat:2 }}
+                        {% else %}—{% endif %}
+                    </td>
+                    <td class="text-xs whitespace-nowrap">
+                        <div>{% if item.expiration_date %}{{ item.expiration_date }}{% elif item.term_type == "evergreen" %}Evergreen{% else %}—{% endif %}</div>
+                        {% if item.in_notice_window %}
+                        <span class="badge badge-amber">Notice Due</span>
+                        {% elif item.notice_deadline %}
+                        <div class="text-muted">Notice: {{ item.notice_deadline }}</div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="badge {{ item.risk_badge }}">{{ item.get_risk_tier_display }} ({{ item.risk_score }})</span>
+                    </td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:clm_contract_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:clm_contract_assemble' item.pk %}" class="btn btn-icon" title="Assemble" aria-label="Assemble {{ item.number }}"><i data-lucide="layers"></i></a>
+                            <a href="{% url 'documents:clm_contract_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            {% if is_clm_admin %}
+                            <form method="post" action="{% url 'documents:clm_contract_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete contract {{ item.number|escapejs }} and its rounds/obligations?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_type %}&amp;contract_type={{ contract_type|urlencode }}{% endif %}{% if direction %}&amp;direction={{ direction|urlencode }}{% endif %}{% if lifecycle_stage %}&amp;lifecycle_stage={{ lifecycle_stage|urlencode }}{% endif %}{% if execution_method %}&amp;execution_method={{ execution_method|urlencode }}{% endif %}{% if risk_tier %}&amp;risk_tier={{ risk_tier|urlencode }}{% endif %}{% if expiring_window %}&amp;expiring_window={{ expiring_window|urlencode }}{% endif %}{% if source_module %}&amp;source_module={{ source_module|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        {% endif %}
+        <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_type %}&amp;contract_type={{ contract_type|urlencode }}{% endif %}{% if direction %}&amp;direction={{ direction|urlencode }}{% endif %}{% if lifecycle_stage %}&amp;lifecycle_stage={{ lifecycle_stage|urlencode }}{% endif %}{% if execution_method %}&amp;execution_method={{ execution_method|urlencode }}{% endif %}{% if risk_tier %}&amp;risk_tier={{ risk_tier|urlencode }}{% endif %}{% if expiring_window %}&amp;expiring_window={{ expiring_window|urlencode }}{% endif %}{% if source_module %}&amp;source_module={{ source_module|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="file-signature"></i>
+        <p>No contracts match your filters.</p>
+        <a href="{% url 'documents:clm_contract_create' %}" class="btn btn-primary mt-2">Create First Contract</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
