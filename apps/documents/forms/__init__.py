@@ -122,6 +122,17 @@ from apps.documents.forms.ElectronicForms import (
     FormDocumentRuleForm,
     FormWorkflowStepForm,
 )
+from apps.documents.forms.ContractLifecycle import (
+    ClmClauseForm,
+    ClmContractAssembleForm,
+    ClmContractEnvelopeForm,
+    ClmContractForm,
+    ClmContractStageForm,
+    ClmNegotiationDecisionForm,
+    ClmNegotiationRoundForm,
+    ClmObligationForm,
+    ClmObligationTransitionForm,
+)
 
 __all__ = [
     "DocumentForm",
@@ -207,4 +218,13 @@ __all__ = [
     "ElectronicFormSubmissionForm",
     "FormDocumentRuleForm",
     "FormWorkflowStepForm",
+    "ClmClauseForm",
+    "ClmContractForm",
+    "ClmContractAssembleForm",
+    "ClmContractStageForm",
+    "ClmContractEnvelopeForm",
+    "ClmNegotiationRoundForm",
+    "ClmNegotiationDecisionForm",
+    "ClmObligationForm",
+    "ClmObligationTransitionForm",
 ]
