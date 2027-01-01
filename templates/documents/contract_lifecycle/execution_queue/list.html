@@ -8,9 +8,9 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>Execution Queue</span>
         </div>
         <h1 class="page-title">Contract Execution &amp; eSignature Queue</h1>
@@ -79,7 +79,7 @@
 
 <div class="card mb-6">
     <div class="card-body">
-        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4 items-end">
             <div class="form-group mb-0">
                 <label class="form-label" for="id_q">Search</label>
                 <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DCLM-, envelope ID, party..." class="form-input w-full">
@@ -134,7 +134,7 @@
                     <th>Envelope Status</th>
                     <th>Stage</th>
                     <th>Sent / Executed</th>
-                    <th>Actions</th>
+                    <th class="th-actions">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -157,9 +157,11 @@
                     <td>
                         <div class="table-actions">
                             <a href="{% url 'documents:clm_contract_detail' item.pk %}" class="btn btn-icon" title="Manage Envelope" aria-label="Manage {{ item.number }}"><i data-lucide="eye"></i></a>
+                            {% if item.lifecycle_stage != "terminated" and item.lifecycle_stage != "archived" %}
                             <a href="{% url 'documents:clm_contract_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
-                            {% if is_clm_admin %}
-                            <form method="post" action="{% url 'documents:clm_contract_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete contract {{ item.number|escapejs }}?');">
+                            {% endif %}
+                            {% if is_clm_admin and item.lifecycle_stage != "executed" and item.lifecycle_stage != "active" and item.lifecycle_stage != "expiring_soon" and item.lifecycle_stage != "renewed" and item.lifecycle_stage != "archived" %}
+                            <form method="post" action="{% url 'documents:clm_contract_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete contract {{ item.number|escapejs }} and its rounds/obligations?');">
                                 {% csrf_token %}
                                 <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
                             </form>
@@ -176,13 +178,13 @@
         {% if page_obj.has_previous %}
         <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if execution_method %}&amp;execution_method={{ execution_method|urlencode }}{% endif %}{% if external_envelope_status %}&amp;external_envelope_status={{ external_envelope_status|urlencode }}{% endif %}{% if lifecycle_stage %}&amp;lifecycle_stage={{ lifecycle_stage|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Prev</span>
         {% endif %}
         <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
         {% if page_obj.has_next %}
         <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if execution_method %}&amp;execution_method={{ execution_method|urlencode }}{% endif %}{% if external_envelope_status %}&amp;external_envelope_status={{ external_envelope_status|urlencode }}{% endif %}{% if lifecycle_stage %}&amp;lifecycle_stage={{ lifecycle_stage|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Next</span>
         {% endif %}
     </div>
     {% endif %}
