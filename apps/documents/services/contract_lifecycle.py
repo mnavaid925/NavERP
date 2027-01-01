@@ -82,6 +82,10 @@ ALLOWED_STAGE_TRANSITIONS: dict[str, tuple[str, ...]] = {
 }
 
 ADMIN_ONLY_STAGES = frozenset({"terminated", "archived"})
+IMMUTABLE_CONTRACT_STAGES = frozenset({"executed", "active", "expiring_soon", "renewed", "archived"})
+TERMINAL_CONTRACT_STAGES = frozenset({"terminated", "archived"})
+PRE_EXECUTION_STAGES = frozenset({"draft", "internal_review", "negotiation", "pending_approval"})
+EXECUTABLE_STAGES = frozenset({"pending_signature", "executed", "active", "expiring_soon", "renewed"})
 
 ALLOWED_ENVELOPE_TRANSITIONS: dict[str, tuple[str, ...]] = {
     "not_sent": ("draft", "sent", "voided"),
@@ -608,3 +612,32 @@ def transition_contract_stage(
     if save and contract.pk:
         contract.save(update_fields=update_fields)
     return contract
+
+
+def contract_deletion_block_reason(tenant, contract) -> str | None:
+    """Return a human-readable block reason when a contract or its children cannot be deleted."""
+    if contract.lifecycle_stage in IMMUTABLE_CONTRACT_STAGES:
+        return (
+            f"Contract {contract.number} is in immutable stage "
+            f"'{contract.get_lifecycle_stage_display()}' and records under it cannot be deleted."
+        )
+    doc_ids = [did for did in (contract.document_id, contract.certificate_document_id) if did]
+    if doc_ids:
+        from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentLegalHold
+        from apps.documents.models.RecordsManagement.RecordDeclarations import RecordDeclaration
+
+        if DocumentLegalHold.objects.filter(
+            tenant=tenant, document_id__in=doc_ids, is_active=True
+        ).exists():
+            return (
+                f"Contract {contract.number} is linked to a document under an active legal hold "
+                "and cannot be deleted."
+            )
+        if RecordDeclaration.objects.filter(
+            tenant=tenant, document_id__in=doc_ids, is_locked=True
+        ).exists():
+            return (
+                f"Contract {contract.number} is linked to a locked record declaration "
+                "and cannot be deleted."
+            )
+    return None
