@@ -33,6 +33,7 @@
                         <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="{{ field.id_for_label }}">
                             {{ field }}<span>{{ field.label }}</span>
                         </label>
+                        {% if field.help_text %}<div class="text-xs text-muted mt-1">{{ field.help_text }}</div>{% endif %}
                         {% if field.errors %}<div class="form-error">{{ field.errors }}</div>{% endif %}
                     </div>
                 </div>
