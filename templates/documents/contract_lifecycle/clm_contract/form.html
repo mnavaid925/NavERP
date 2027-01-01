@@ -8,11 +8,11 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_contract_list' %}">Contracts</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>{% if is_edit %}{{ obj.number }}{% else %}New{% endif %}</span>
         </div>
         <h1 class="page-title">{{ title }}</h1>
@@ -23,6 +23,10 @@
             <span>Cancel</span>
         </a>
     </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Disclosure:</strong> External eSignature connectors, envelope IDs, and signing URLs are metadata-only references — no live DocuSign/Adobe Sign API or webhook calls are made.
 </div>
 
 <div class="card max-w-5xl">
@@ -43,37 +47,37 @@
                 <div class="form-group mb-0 md:col-span-3">
                     <label class="form-label" for="{{ form.title.id_for_label }}">Contract Title *</label>
                     {{ form.title }}
-                    {% if form.title.errors %}<div class="form-error">{{ form.title.errors.0 }}</div>{% endif %}
+                    {% for err in form.title.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.contract_type.id_for_label }}">Contract Type *</label>
                     {{ form.contract_type }}
-                    {% if form.contract_type.errors %}<div class="form-error">{{ form.contract_type.errors.0 }}</div>{% endif %}
+                    {% for err in form.contract_type.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.direction.id_for_label }}">Direction *</label>
                     {{ form.direction }}
-                    {% if form.direction.errors %}<div class="form-error">{{ form.direction.errors.0 }}</div>{% endif %}
+                    {% for err in form.direction.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.counterparty.id_for_label }}">Counterparty (Party) *</label>
                     {{ form.counterparty }}
-                    {% if form.counterparty.errors %}<div class="form-error">{{ form.counterparty.errors.0 }}</div>{% endif %}
+                    {% for err in form.counterparty.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.parent_contract.id_for_label }}">Parent Contract (MSA)</label>
                     {{ form.parent_contract }}
-                    {% if form.parent_contract.errors %}<div class="form-error">{{ form.parent_contract.errors.0 }}</div>{% endif %}
+                    {% for err in form.parent_contract.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.org_unit.id_for_label }}">Department / Org Unit</label>
                     {{ form.org_unit }}
-                    {% if form.org_unit.errors %}<div class="form-error">{{ form.org_unit.errors.0 }}</div>{% endif %}
+                    {% for err in form.org_unit.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.legal_counsel.id_for_label }}">Legal Counsel</label>
                     {{ form.legal_counsel }}
-                    {% if form.legal_counsel.errors %}<div class="form-error">{{ form.legal_counsel.errors.0 }}</div>{% endif %}
+                    {% for err in form.legal_counsel.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
             </div>
 
@@ -83,57 +87,57 @@
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.currency.id_for_label }}">Currency</label>
                         {{ form.currency }}
-                        {% if form.currency.errors %}<div class="form-error">{{ form.currency.errors.0 }}</div>{% endif %}
+                        {% for err in form.currency.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.total_contract_value.id_for_label }}">Total Contract Value (TCV)</label>
                         {{ form.total_contract_value }}
-                        {% if form.total_contract_value.errors %}<div class="form-error">{{ form.total_contract_value.errors.0 }}</div>{% endif %}
+                        {% for err in form.total_contract_value.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.annual_contract_value.id_for_label }}">Annual Contract Value (ACV)</label>
                         {{ form.annual_contract_value }}
-                        {% if form.annual_contract_value.errors %}<div class="form-error">{{ form.annual_contract_value.errors.0 }}</div>{% endif %}
+                        {% for err in form.annual_contract_value.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.payment_term.id_for_label }}">Payment Term</label>
                         {{ form.payment_term }}
-                        {% if form.payment_term.errors %}<div class="form-error">{{ form.payment_term.errors.0 }}</div>{% endif %}
+                        {% for err in form.payment_term.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.governing_law.id_for_label }}">Governing Law</label>
                         {{ form.governing_law }}
-                        {% if form.governing_law.errors %}<div class="form-error">{{ form.governing_law.errors.0 }}</div>{% endif %}
+                        {% for err in form.governing_law.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.jurisdiction.id_for_label }}">Jurisdiction</label>
                         {{ form.jurisdiction }}
-                        {% if form.jurisdiction.errors %}<div class="form-error">{{ form.jurisdiction.errors.0 }}</div>{% endif %}
+                        {% for err in form.jurisdiction.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.effective_date.id_for_label }}">Effective Date</label>
                         {{ form.effective_date }}
-                        {% if form.effective_date.errors %}<div class="form-error">{{ form.effective_date.errors.0 }}</div>{% endif %}
+                        {% for err in form.effective_date.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.expiration_date.id_for_label }}">Expiration Date</label>
                         {{ form.expiration_date }}
-                        {% if form.expiration_date.errors %}<div class="form-error">{{ form.expiration_date.errors.0 }}</div>{% endif %}
+                        {% for err in form.expiration_date.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.term_type.id_for_label }}">Term Type *</label>
                         {{ form.term_type }}
-                        {% if form.term_type.errors %}<div class="form-error">{{ form.term_type.errors.0 }}</div>{% endif %}
+                        {% for err in form.term_type.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.renewal_term_months.id_for_label }}">Renewal Term (Months)</label>
                         {{ form.renewal_term_months }}
-                        {% if form.renewal_term_months.errors %}<div class="form-error">{{ form.renewal_term_months.errors.0 }}</div>{% endif %}
+                        {% for err in form.renewal_term_months.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.renewal_notice_days.id_for_label }}">Renewal Notice Days</label>
                         {{ form.renewal_notice_days }}
-                        {% if form.renewal_notice_days.errors %}<div class="form-error">{{ form.renewal_notice_days.errors.0 }}</div>{% endif %}
+                        {% for err in form.renewal_notice_days.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0 flex items-end pb-2">
                         <label class="inline-flex items-center gap-2 text-sm" for="{{ form.auto_renew.id_for_label }}">
@@ -150,13 +154,13 @@
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.execution_method.id_for_label }}">Execution Method *</label>
                         {{ form.execution_method }}
-                        {% if form.execution_method.errors %}<div class="form-error">{{ form.execution_method.errors.0 }}</div>{% endif %}
+                        {% for err in form.execution_method.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         {% if "esign_connector" in form.fields %}
                         <label class="form-label" for="{{ form.esign_connector.id_for_label }}">eSignature Connector</label>
                         {{ form.esign_connector }}
-                        {% if form.esign_connector.errors %}<div class="form-error">{{ form.esign_connector.errors.0 }}</div>{% endif %}
+                        {% for err in form.esign_connector.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                         {% else %}
                         <div class="form-label">eSignature Connector <span class="text-xs text-muted">(admin only)</span></div>
                         <div class="form-input w-full bg-slate-50 dark:bg-slate-900 text-muted">{% if obj and obj.esign_connector %}{{ obj.esign_connector.name }}{% else %}—{% endif %}</div>
@@ -165,48 +169,48 @@
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.external_envelope_id.id_for_label }}">External Envelope ID</label>
                         {{ form.external_envelope_id }}
-                        {% if form.external_envelope_id.errors %}<div class="form-error">{{ form.external_envelope_id.errors.0 }}</div>{% endif %}
+                        {% for err in form.external_envelope_id.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0 md:col-span-2">
                         <label class="form-label" for="{{ form.external_signing_url.id_for_label }}">External Signing URL</label>
                         {{ form.external_signing_url }}
                         <div class="text-xs text-muted mt-1">{{ form.external_signing_url.help_text }}</div>
-                        {% if form.external_signing_url.errors %}<div class="form-error">{{ form.external_signing_url.errors.0 }}</div>{% endif %}
+                        {% for err in form.external_signing_url.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.certificate_document.id_for_label }}">Certificate Document</label>
                         {{ form.certificate_document }}
-                        {% if form.certificate_document.errors %}<div class="form-error">{{ form.certificate_document.errors.0 }}</div>{% endif %}
+                        {% for err in form.certificate_document.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.document.id_for_label }}">DMS Document</label>
                         {{ form.document }}
-                        {% if form.document.errors %}<div class="form-error">{{ form.document.errors.0 }}</div>{% endif %}
+                        {% for err in form.document.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.active_version.id_for_label }}">Active Version</label>
                         {{ form.active_version }}
-                        {% if form.active_version.errors %}<div class="form-error">{{ form.active_version.errors.0 }}</div>{% endif %}
+                        {% for err in form.active_version.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.template.id_for_label }}">Template</label>
                         {{ form.template }}
-                        {% if form.template.errors %}<div class="form-error">{{ form.template.errors.0 }}</div>{% endif %}
+                        {% for err in form.template.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.draft.id_for_label }}">Linked Draft</label>
                         {{ form.draft }}
-                        {% if form.draft.errors %}<div class="form-error">{{ form.draft.errors.0 }}</div>{% endif %}
+                        {% for err in form.draft.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.intake_submission.id_for_label }}">Intake Form Submission (13.15)</label>
                         {{ form.intake_submission }}
-                        {% if form.intake_submission.errors %}<div class="form-error">{{ form.intake_submission.errors.0 }}</div>{% endif %}
+                        {% for err in form.intake_submission.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.approval_workflow.id_for_label }}">Approval Workflow (13.3)</label>
                         {{ form.approval_workflow }}
-                        {% if form.approval_workflow.errors %}<div class="form-error">{{ form.approval_workflow.errors.0 }}</div>{% endif %}
+                        {% for err in form.approval_workflow.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                 </div>
             </div>
@@ -217,13 +221,13 @@
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.source_module.id_for_label }}">Source Module</label>
                         {{ form.source_module }}
-                        {% if form.source_module.errors %}<div class="form-error">{{ form.source_module.errors.0 }}</div>{% endif %}
+                        {% for err in form.source_module.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.source_ref_number.id_for_label }}">Source Reference Number</label>
                         {{ form.source_ref_number }}
                         <div class="text-xs text-muted mt-1">{{ form.source_ref_number.help_text }}</div>
-                        {% if form.source_ref_number.errors %}<div class="form-error">{{ form.source_ref_number.errors.0 }}</div>{% endif %}
+                        {% for err in form.source_ref_number.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                 </div>
             </div>
@@ -231,7 +235,7 @@
             <div class="form-group mb-0">
                 <label class="form-label" for="{{ form.assembly_notes.id_for_label }}">Assembly / Background Notes</label>
                 {{ form.assembly_notes }}
-                {% if form.assembly_notes.errors %}<div class="form-error">{{ form.assembly_notes.errors.0 }}</div>{% endif %}
+                {% for err in form.assembly_notes.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
             </div>
 
             <div class="flex justify-end gap-2 pt-2">
