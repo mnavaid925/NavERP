@@ -89,6 +89,12 @@ from apps.documents.models.ElectronicForms import (
     FormDocumentRule,
     FormWorkflowStep,
 )
+from apps.documents.models.ContractLifecycle import (
+    ClmClause,
+    ClmContract,
+    ClmNegotiationRound,
+    ClmObligation,
+)
 
 __all__ = [
     "Document",
@@ -152,4 +158,8 @@ __all__ = [
     "ElectronicFormSubmission",
     "FormDocumentRule",
     "FormWorkflowStep",
+    "ClmClause",
+    "ClmContract",
+    "ClmNegotiationRound",
+    "ClmObligation",
 ]
