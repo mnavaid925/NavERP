@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count, DurationField, Exists, ExpressionWrapper, F, Max, OuterRef, Q, Sum
 from django.http import HttpResponseForbidden, StreamingHttpResponse
 from django.urls import reverse
@@ -33,7 +33,10 @@ from apps.documents.services.contract_lifecycle import (
     ADMIN_ONLY_STAGES,
     ALLOWED_ENVELOPE_TRANSITIONS,
     ALLOWED_STAGE_TRANSITIONS,
+    EXECUTABLE_STAGES,
     MAX_CSV_ROWS,
+    PRE_EXECUTION_STAGES,
+    TERMINAL_CONTRACT_STAGES,
     assemble_contract_text,
     contract_deletion_block_reason,
     csv_safe,
@@ -423,6 +426,50 @@ def clm_contract_delete(request, pk):
     return redirect("documents:clm_contract_list")
 
 
+class _ReassembleNeeded(Exception):
+    def __init__(self, new_text: str):
+        self.new_text = new_text
+
+
+class _AssembleAborted(Exception):
+    def __init__(self, level: str, message: str, redirect_url: str, redirect_kwargs: dict | None = None):
+        self.level = level
+        self.message = message
+        self.redirect_url = redirect_url
+        self.redirect_kwargs = redirect_kwargs or {}
+
+
+def _contract_default_tokens(contract) -> dict:
+    """Return reserved contract metadata tokens (authoritative over custom tokens_json)."""
+    return {
+        "contract_number": contract.number,
+        "contract_title": contract.title,
+        "counterparty_name": contract.counterparty.name if contract.counterparty_id else "",
+        "governing_law": contract.governing_law,
+        "jurisdiction": contract.jurisdiction,
+        "effective_date": contract.effective_date.isoformat() if contract.effective_date else "",
+        "expiration_date": contract.expiration_date.isoformat() if contract.expiration_date else "",
+    }
+
+
+def _document_version_block_reason(tenant, doc) -> str | None:
+    if doc.is_locked:
+        return f"Document {doc.number} is locked. Unlock it before assembling a new version."
+    if DocumentLegalHold.objects.filter(tenant=tenant, document_id=doc.pk, is_active=True).exists():
+        return f"Document {doc.number} is under an active legal hold and cannot receive a new assembled version."
+    if RecordDeclaration.objects.filter(tenant=tenant, document_id=doc.pk, is_locked=True).exists():
+        return f"Document {doc.number} is a locked record declaration and cannot receive a new assembled version."
+    return None
+
+
+def _save_version_payload(file_name: str, payload_bytes: bytes) -> tuple[str, object]:
+    dv_field = DocumentVersion._meta.get_field("file")
+    storage = dv_field.storage
+    upload_path = timezone.now().strftime(f"documents/versions/%Y/%m/{file_name}")
+    saved_name = storage.save(upload_path, ContentFile(payload_bytes))
+    return saved_name, storage
+
+
 @login_required
 def clm_contract_assemble(request, pk):
     obj = documents_object(
@@ -431,11 +478,18 @@ def clm_contract_assemble(request, pk):
         pk,
         select_related=("template", "document", "draft", "counterparty", "org_unit"),
     )
-    approved_clauses = ClmClause.objects.filter(tenant=request.tenant, status="approved").order_by("category", "code")
+    if obj.lifecycle_stage not in PRE_EXECUTION_STAGES:
+        messages.error(
+            request,
+            f"Contract {obj.number} is in stage '{obj.get_lifecycle_stage_display()}' and can only be assembled before execution.",
+        )
+        return redirect("documents:clm_contract_detail", pk=obj.pk)
+
     assembled_preview = None
 
     if request.method == "POST":
         form = ClmContractAssembleForm(request.POST, tenant=request.tenant)
+        mode = (request.POST.get("mode") or "assemble").strip().lower()
         if form.is_valid():
             template = form.cleaned_data.get("template")
             selected_clauses = list(form.cleaned_data.get("clauses") or [])
@@ -444,161 +498,233 @@ def clm_contract_assemble(request, pk):
             output_target = form.cleaned_data.get("output_target") or "draft"
             assembly_notes = (form.cleaned_data.get("assembly_notes") or "").strip()
 
-            # Supply safe default contract metadata tokens without overriding explicit entries.
-            merged_tokens = {
-                "contract_number": obj.number,
-                "contract_title": obj.title,
-                "counterparty_name": obj.counterparty.name if obj.counterparty_id else "",
-                "governing_law": obj.governing_law,
-                "jurisdiction": obj.jurisdiction,
-                "effective_date": obj.effective_date.isoformat() if obj.effective_date else "",
-                "expiration_date": obj.expiration_date.isoformat() if obj.expiration_date else "",
-            }
-            merged_tokens.update(tokens)
-
             clause_selections = [{"clause": c, "tier": tier} for c in selected_clauses]
-            result = assemble_contract_text(template, clause_selections, merged_tokens, escape_html=False)
-            assembled_preview = result
+            # Reserved metadata tokens always win over custom tokens_json (M5).
+            pre_tokens = dict(tokens)
+            pre_tokens.update(_contract_default_tokens(obj))
+            pre_result = assemble_contract_text(template, clause_selections, pre_tokens, escape_html=False)
 
-            with transaction.atomic():
-                locked = (
-                    ClmContract.objects.select_for_update()
-                    .filter(tenant=request.tenant, pk=obj.pk)
-                    .first()
-                )
-                if locked is None:
-                    messages.error(request, "Contract not found.")
-                    return redirect("documents:clm_contract_list")
-
-                locked.selected_clauses_json = result["selected_clauses_json"]
-                if template is not None:
-                    locked.template = template
-                if assembly_notes:
-                    locked.assembly_notes = assembly_notes
-
-                update_fields = ["selected_clauses_json", "template", "assembly_notes", "updated_at"]
-                assembled_text = result["assembled_text"]
-
-                if output_target == "draft":
-                    draft = DocumentDraft.objects.create(
-                        tenant=request.tenant,
-                        title=f"{locked.number} — {locked.title} Draft"[:255],
-                        document_type="contract",
-                        template=template,
-                        content=assembled_text,
-                        content_format="plain",
-                        author=request.user,
-                        department=locked.org_unit,
-                        related_party=locked.counterparty,
-                    )
-                    locked.draft = draft
-                    update_fields.append("draft")
-                elif output_target == "version":
-                    doc = locked.document
-                    if doc is None:
-                        base_slug = slugify(locked.title)[:80] or locked.number.lower()
-                        doc = Document.objects.create(
-                            tenant=request.tenant,
-                            title=locked.title[:255],
-                            slug=f"{base_slug}-{locked.number.lower()}"[:120],
-                            document_type="contract",
-                            status="draft",
-                            owner=request.user,
-                            department=locked.org_unit,
-                        )
-                        locked.document = doc
-                        update_fields.append("document")
-
-                    doc = Document.objects.select_for_update().get(pk=doc.pk, tenant=request.tenant)
-                    max_minor = (
-                        DocumentVersion.objects.filter(tenant=request.tenant, document=doc).aggregate(
-                            m=Max("minor_number")
-                        )["m"]
-                        or 0
-                    )
-                    next_minor = max_minor + 1
-                    label = f"v1.{next_minor}"
-                    while DocumentVersion.objects.filter(
-                        tenant=request.tenant, document=doc, version_label=label
-                    ).exists():
-                        next_minor += 1
-                        label = f"v1.{next_minor}"
-
-                    payload_bytes = assembled_text.encode("utf-8")
-                    file_name = f"{locked.number.lower()}-v1-{next_minor}.txt"
-                    digest = hashlib.sha256(payload_bytes).hexdigest()
-                    dv = DocumentVersion(
-                        tenant=request.tenant,
-                        document=doc,
-                        version_label=label,
-                        major_number=1,
-                        minor_number=next_minor,
-                        patch_number=0,
-                        version_type="minor",
-                        file_name=file_name,
-                        file_size=len(payload_bytes),
-                        file_hash=digest,
-                        mime_type="text/plain",
-                        change_summary=f"Assembled via CLM 13.16 ({len(selected_clauses)} clause(s), tier={tier})",
-                        extracted_text=assembled_text,
-                        is_official=False,
-                        status="draft",
-                        author=request.user,
-                    )
-                    dv.file.save(file_name, ContentFile(payload_bytes), save=False)
-                    dv.save()
-
-                    locked.active_version = dv
-                    update_fields.append("active_version")
-                    doc.current_version_label = label
-                    doc.current_version_no = (doc.current_version_no or 0) + 1
-                    doc.save(update_fields=["current_version_label", "current_version_no", "updated_at"])
-
-                locked.save(update_fields=update_fields)
-
-                if selected_clauses:
-                    clause_ids = [c.pk for c in selected_clauses]
-                    ClmClause.objects.filter(tenant=request.tenant, pk__in=clause_ids).update(
-                        usage_count=F("usage_count") + 1
-                    )
-
-                write_audit_log(
-                    request.user,
-                    locked,
-                    "assemble",
-                    changes={
-                        "output_target": output_target,
-                        "clause_count": len(selected_clauses),
-                        "tier": tier,
-                    },
-                    tenant=request.tenant,
-                )
-                log_document_event(
-                    request.tenant,
-                    "contract_assembled",
-                    document=locked.document,
-                    version=locked.active_version,
-                    actor=request.user,
-                    request=request,
-                    details={
-                        "contract_number": locked.number,
-                        "output_target": output_target,
-                        "clause_count": len(selected_clauses),
-                        "missing_clauses": result["missing_clauses"],
-                    },
-                )
-
-            if result["missing_clauses"]:
-                messages.warning(
-                    request,
-                    f"Contract assembled with blank text for tier '{tier}' on: {', '.join(result['missing_clauses'])}.",
-                )
+            if mode == "preview":
+                assembled_preview = pre_result
             else:
-                messages.success(request, f"Contract {obj.number} assembled ({output_target}).")
-            return redirect("documents:clm_contract_detail", pk=obj.pk)
+                expected_text = pre_result["assembled_text"]
+                result = pre_result
+                for attempt in range(2):
+                    saved_file_name = None
+                    storage = None
+                    committed = False
+                    payload_bytes = b""
+                    digest = ""
+                    if output_target == "version":
+                        payload_bytes = expected_text.encode("utf-8")
+                        digest = hashlib.sha256(payload_bytes).hexdigest()
+                        tmp_name = f"{obj.number.lower()}-assembled.txt"
+                        saved_file_name, storage = _save_version_payload(tmp_name, payload_bytes)
+                    try:
+                        with transaction.atomic():
+                            locked = (
+                                ClmContract.objects.select_for_update()
+                                .select_related("counterparty", "org_unit")
+                                .filter(tenant=request.tenant, pk=obj.pk)
+                                .first()
+                            )
+                            if locked is None:
+                                raise _AssembleAborted("error", "Contract not found.", "documents:clm_contract_list")
+                            if locked.lifecycle_stage not in PRE_EXECUTION_STAGES:
+                                raise _AssembleAborted(
+                                    "error",
+                                    f"Contract {locked.number} is in stage '{locked.get_lifecycle_stage_display()}' and cannot be assembled.",
+                                    "documents:clm_contract_detail",
+                                    {"pk": locked.pk},
+                                )
+
+                            merged_tokens = dict(tokens)
+                            merged_tokens.update(_contract_default_tokens(locked))
+                            result = assemble_contract_text(
+                                template, clause_selections, merged_tokens, escape_html=False
+                            )
+                            assembled_text = result["assembled_text"]
+                            if output_target == "version" and assembled_text != expected_text:
+                                if attempt == 0:
+                                    raise _ReassembleNeeded(assembled_text)
+                                raise _AssembleAborted(
+                                    "error",
+                                    "Contract changed concurrently during assembly; please retry.",
+                                    "documents:clm_contract_detail",
+                                    {"pk": locked.pk},
+                                )
+
+                            locked.selected_clauses_json = result["selected_clauses_json"]
+                            locked.template = template
+                            locked.assembly_notes = assembly_notes
+                            update_fields = ["selected_clauses_json", "template", "assembly_notes", "updated_at"]
+
+                            if output_target == "draft":
+                                draft = DocumentDraft.objects.create(
+                                    tenant=request.tenant,
+                                    title=f"{locked.number} — {locked.title} Draft"[:255],
+                                    document_type="contract",
+                                    template=template,
+                                    content=assembled_text,
+                                    content_format="plain",
+                                    word_count=len(assembled_text.split()),
+                                    author=request.user,
+                                    department=locked.org_unit,
+                                    related_party=locked.counterparty,
+                                )
+                                locked.draft = draft
+                                update_fields.append("draft")
+                            elif output_target == "version":
+                                doc = locked.document
+                                if doc is None:
+                                    base_slug = slugify(locked.title)[:80] or locked.number.lower()
+                                    doc = Document.objects.create(
+                                        tenant=request.tenant,
+                                        title=locked.title[:255],
+                                        slug=f"{base_slug}-{locked.number.lower()}"[:120],
+                                        document_type="contract",
+                                        status="draft",
+                                        current_version_no=0,
+                                        owner=request.user,
+                                        department=locked.org_unit,
+                                    )
+                                    locked.document = doc
+                                    update_fields.append("document")
+
+                                doc = Document.objects.select_for_update().get(pk=doc.pk, tenant=request.tenant)
+                                block_reason = _document_version_block_reason(request.tenant, doc)
+                                if block_reason:
+                                    raise _AssembleAborted(
+                                        "error",
+                                        block_reason,
+                                        "documents:clm_contract_detail",
+                                        {"pk": locked.pk},
+                                    )
+
+                                existing_labels = set(
+                                    DocumentVersion.objects.filter(
+                                        tenant=request.tenant, document=doc
+                                    ).values_list("version_label", flat=True)
+                                )
+                                max_minor = (
+                                    DocumentVersion.objects.filter(
+                                        tenant=request.tenant, document=doc
+                                    ).aggregate(m=Max("minor_number"))["m"]
+                                    or 0
+                                )
+                                next_minor = max_minor + 1
+                                dv = None
+                                label = ""
+                                for _retry in range(3):
+                                    while f"1.{next_minor}" in existing_labels:
+                                        next_minor += 1
+                                    label = f"1.{next_minor}"
+                                    file_name = f"{locked.number.lower()}-v1-{next_minor}.txt"
+                                    try:
+                                        with transaction.atomic():
+                                            dv = DocumentVersion(
+                                                tenant=request.tenant,
+                                                document=doc,
+                                                version_label=label,
+                                                major_number=1,
+                                                minor_number=next_minor,
+                                                patch_number=0,
+                                                version_type="minor",
+                                                file=saved_file_name,
+                                                file_name=file_name,
+                                                file_size=len(payload_bytes),
+                                                file_hash=digest,
+                                                mime_type="text/plain",
+                                                change_summary=(
+                                                    f"Assembled via CLM 13.16 "
+                                                    f"({len(selected_clauses)} clause(s), tier={tier})"
+                                                ),
+                                                extracted_text=assembled_text,
+                                                is_official=False,
+                                                status="draft",
+                                                author=request.user,
+                                            )
+                                            dv.save()
+                                        break
+                                    except IntegrityError:
+                                        existing_labels.add(label)
+                                        next_minor += 1
+                                if dv is None:
+                                    raise _AssembleAborted(
+                                        "error",
+                                        "Could not allocate a unique document version label; please retry.",
+                                        "documents:clm_contract_detail",
+                                        {"pk": locked.pk},
+                                    )
+
+                                locked.active_version = dv
+                                update_fields.append("active_version")
+                                doc.current_version_label = label
+                                doc.current_version_no = (doc.current_version_no or 0) + 1
+                                doc.save(update_fields=["current_version_label", "current_version_no", "updated_at"])
+
+                            locked.save(update_fields=update_fields)
+
+                            if selected_clauses:
+                                clause_ids = [c.pk for c in selected_clauses]
+                                ClmClause.objects.filter(tenant=request.tenant, pk__in=clause_ids).update(
+                                    usage_count=F("usage_count") + 1
+                                )
+
+                            write_audit_log(
+                                request.user,
+                                locked,
+                                "assemble",
+                                changes={
+                                    "output_target": output_target,
+                                    "clause_count": len(selected_clauses),
+                                    "tier": tier,
+                                },
+                                tenant=request.tenant,
+                            )
+                            log_document_event(
+                                request.tenant,
+                                "contract_assembled",
+                                document=locked.document,
+                                version=locked.active_version,
+                                actor=request.user,
+                                request=request,
+                                details={
+                                    "contract_number": locked.number,
+                                    "output_target": output_target,
+                                    "clause_count": len(selected_clauses),
+                                    "missing_clauses": result["missing_clauses"],
+                                },
+                            )
+                        committed = True
+                        break
+                    except _ReassembleNeeded as exc:
+                        expected_text = exc.new_text
+                        continue
+                    except _AssembleAborted as abort:
+                        getattr(messages, abort.level)(request, abort.message)
+                        return redirect(abort.redirect_url, **abort.redirect_kwargs)
+                    finally:
+                        if saved_file_name and not committed and storage is not None:
+                            try:
+                                storage.delete(saved_file_name)
+                            except Exception:
+                                pass
+
+                if result["missing_clauses"]:
+                    messages.warning(
+                        request,
+                        f"Contract assembled with blank text for tier '{tier}' on: {', '.join(result['missing_clauses'])}.",
+                    )
+                else:
+                    messages.success(request, f"Contract {obj.number} assembled ({output_target}).")
+                return redirect("documents:clm_contract_detail", pk=obj.pk)
     else:
         initial = {"template": obj.template_id, "assembly_notes": obj.assembly_notes}
         form = ClmContractAssembleForm(initial=initial, tenant=request.tenant)
+
+    approved_clauses = list(form.fields["clauses"].queryset)
+    form.fields["clauses"].choices = [(c.pk, f"{c.number} — {c.code} ({c.title})") for c in approved_clauses]
 
     return render(
         request,
