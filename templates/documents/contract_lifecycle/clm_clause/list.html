@@ -164,7 +164,7 @@
                     <th>Risk</th>
                     <th>Status</th>
                     <th>Flags</th>
-                    <th class="text-right">Uses</th>
+                    <th class="text-end">Uses</th>
                     <th class="th-actions">Actions</th>
                 </tr>
             </thead>
@@ -188,7 +188,7 @@
                         {% if item.is_locked %}<span class="badge badge-slate">Locked</span>{% endif %}
                         {% if item.parent_clause_id %}<span class="badge badge-info">Variant</span>{% endif %}
                     </td>
-                    <td class="text-right font-mono text-xs">{{ item.usage_count }}</td>
+                    <td class="text-end font-mono text-xs">{{ item.usage_count }}</td>
                     <td>
                         <div class="table-actions">
                             <a href="{% url 'documents:clm_clause_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
