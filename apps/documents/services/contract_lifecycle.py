@@ -9,21 +9,28 @@ from __future__ import annotations
 
 import difflib
 import re
+import unicodedata
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
+from django.db.models import Count, Q
 from django.utils import timezone
 from django.utils.html import escape
 
 MAX_DIFF_CHARS = 50_000
+MAX_DIFF_INPUT_LINES = 1_000
 MAX_DIFF_LINES = 2_000
+MAX_SIMILARITY_CHARS = 5_000
 MAX_ASSEMBLED_CHARS = 250_000
 MAX_CYCLE_DEPTH = 50
 MAX_TRIGGER_ITEMS = 50
 MAX_TRIGGER_STRING_LEN = 200
 MAX_CSV_ROWS = 10_000
+MAX_NOTICE_DAYS = 36_500
+MAX_DECIMAL_STR_LEN = 40
+MAX_DECIMAL_MAGNITUDE = Decimal("1e18")
 
 CLAUSE_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9_.-]{0,49}\Z")
 TOKEN_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}")
@@ -126,14 +133,20 @@ def validate_safe_http_url(url: str) -> str:
     raw = (url or "").strip()
     if not raw:
         return ""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
-        raise ValidationError("URL must not contain control characters.")
+    if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in raw):
+        raise ValidationError("URL must not contain control or invisible formatting characters.")
     if raw.startswith("//") or "\\" in raw:
         raise ValidationError("URL must be an absolute http:// or https:// address.")
     parts = urlsplit(raw)
     if parts.scheme.lower() not in ALLOWED_HTTP_SCHEMES:
         raise ValidationError("Only http:// and https:// URLs are permitted.")
-    if not parts.netloc:
+    if parts.username is not None or parts.password is not None:
+        raise ValidationError("URL must not include embedded credentials.")
+    try:
+        hostname = parts.hostname
+    except ValueError:
+        raise ValidationError("URL contains an invalid host name.")
+    if not parts.netloc or not hostname:
         raise ValidationError("URL must include a valid host name.")
     return raw
 
@@ -143,7 +156,8 @@ def csv_safe(val) -> str:
     if val is None:
         return ""
     text = str(val)
-    if text.startswith(("\t", "\r", "\n")) or text.lstrip().startswith(("=", "+", "-", "@")):
+    stripped = "".join(ch for ch in text if unicodedata.category(ch) != "Cf").lstrip()
+    if text.startswith(("\t", "\r", "\n")) or stripped.startswith(("=", "+", "-", "@", "|")):
         return "'" + text
     return text
 
@@ -162,38 +176,39 @@ def validate_no_cycle(
     if instance.pk is not None and parent_id == instance.pk:
         raise ValidationError({parent_field: f"A {label} cannot be its own parent."})
 
-    parent = getattr(instance, parent_field, None)
-    if parent is None:
-        return
-
     instance_tenant_id = getattr(instance, "tenant_id", None)
+    model_cls = type(instance)
+    fk_col = f"{parent_field}_id"
     seen = {instance.pk} if instance.pk is not None else set()
-    node = parent
+    next_id = parent_id
     steps = 0
-    while node is not None:
-        if instance_tenant_id is not None and getattr(node, "tenant_id", None) != instance_tenant_id:
+    while next_id is not None:
+        row = model_cls.objects.filter(pk=next_id).values_list("pk", "tenant_id", fk_col).first()
+        if row is None:
+            break
+        node_pk, node_tenant_id, next_parent_id = row
+        if instance_tenant_id is not None and node_tenant_id != instance_tenant_id:
             raise ValidationError({parent_field: f"Parent {label} belongs to another workspace."})
-        if node.pk is not None and node.pk in seen:
+        if node_pk in seen:
             raise ValidationError({parent_field: f"Hierarchy cycle detected on {label}."})
-        if node.pk is not None:
-            seen.add(node.pk)
+        seen.add(node_pk)
         steps += 1
         if steps > max_depth:
             raise ValidationError({parent_field: f"Hierarchy exceeds maximum depth of {max_depth}."})
-        next_id = getattr(node, f"{parent_field}_id", None)
-        if next_id is None:
-            break
-        node = getattr(node, parent_field, None)
+        next_id = next_parent_id
 
 
 def _to_finite_decimal(value) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None
+    raw = str(value).strip()
+    if len(raw) > MAX_DECIMAL_STR_LEN:
+        return None
     try:
-        dec = Decimal(str(value).strip())
+        dec = Decimal(raw)
     except (InvalidOperation, ValueError, TypeError):
         return None
-    if not dec.is_finite():
+    if not dec.is_finite() or abs(dec) > MAX_DECIMAL_MAGNITUDE:
         return None
     return dec
 
@@ -254,7 +269,7 @@ def validate_deviation_triggers(triggers) -> tuple[bool, list[str]]:
                 val = _to_finite_decimal(rule.get("value"))
                 if not isinstance(metric, str) or not metric.strip() or len(metric) > 80:
                     errors.append(f"numeric_thresholds[{idx}].metric must be a non-empty string (<= 80 chars).")
-                if op not in SUPPORTED_THRESHOLD_OPS:
+                if not isinstance(op, str) or op not in SUPPORTED_THRESHOLD_OPS:
                     errors.append(
                         f"numeric_thresholds[{idx}].operator must be one of: {', '.join(sorted(SUPPORTED_THRESHOLD_OPS))}."
                     )
@@ -332,7 +347,7 @@ def evaluate_deviation_triggers(clause, text: str, context: dict | None = None) 
         metric = rule.get("metric")
         op = rule.get("operator")
         threshold = _to_finite_decimal(rule.get("value"))
-        if not isinstance(metric, str) or op not in SUPPORTED_THRESHOLD_OPS or threshold is None:
+        if not isinstance(metric, str) or not isinstance(op, str) or op not in SUPPORTED_THRESHOLD_OPS or threshold is None:
             continue
         if metric not in ctx:
             continue
@@ -382,8 +397,12 @@ def compute_redline_diff(baseline_text: str, proposed_text: str) -> dict:
     base_clipped = base_raw[:MAX_DIFF_CHARS]
     prop_clipped = prop_raw[:MAX_DIFF_CHARS]
 
-    base_lines = base_clipped.splitlines()
-    prop_lines = prop_clipped.splitlines()
+    base_lines_all = base_clipped.splitlines()
+    prop_lines_all = prop_clipped.splitlines()
+    if len(base_lines_all) > MAX_DIFF_INPUT_LINES or len(prop_lines_all) > MAX_DIFF_INPUT_LINES:
+        truncated = True
+    base_lines = base_lines_all[:MAX_DIFF_INPUT_LINES]
+    prop_lines = prop_lines_all[:MAX_DIFF_INPUT_LINES]
     diff_iter = difflib.unified_diff(
         base_lines,
         prop_lines,
@@ -405,7 +424,7 @@ def compute_redline_diff(baseline_text: str, proposed_text: str) -> dict:
             removed += 1
 
     similarity_pct: float | None
-    if len(base_clipped) <= 20_000 and len(prop_clipped) <= 20_000:
+    if len(base_clipped) <= MAX_SIMILARITY_CHARS and len(prop_clipped) <= MAX_SIMILARITY_CHARS:
         if not base_clipped and not prop_clipped:
             similarity_pct = 100.0
         else:
@@ -427,19 +446,39 @@ def render_safe_tokens(
     tokens: dict | None = None,
     *,
     escape_html: bool = False,
+    max_chars: int = MAX_ASSEMBLED_CHARS,
 ) -> str:
-    """Replace {{token}} placeholders via regex lookup only (never Django Template())."""
+    """Replace {{token}} placeholders via regex lookup only with bounded expansion."""
     source = template_text or ""
     mapping = tokens if isinstance(tokens, dict) else {}
-
-    def _replace(match: re.Match[str]) -> str:
+    parts: list[str] = []
+    total = 0
+    cursor = 0
+    for match in TOKEN_RE.finditer(source):
+        chunk = source[cursor : match.start()]
+        if chunk:
+            parts.append(chunk)
+            total += len(chunk)
+            if total > max_chars:
+                break
         key = match.group(1)
-        if key not in mapping or mapping[key] is None:
-            return ""
-        val = str(mapping[key])
-        return escape(val) if escape_html else val
-
-    return TOKEN_RE.sub(_replace, source)
+        if key in mapping and mapping[key] is not None:
+            val = str(mapping[key])
+            if escape_html:
+                val = escape(val)
+            parts.append(val)
+            total += len(val)
+            if total > max_chars:
+                break
+        cursor = match.end()
+    else:
+        tail = source[cursor:]
+        if tail:
+            parts.append(tail)
+    result = "".join(parts)
+    if len(result) > max_chars:
+        return result[:max_chars]
+    return result
 
 
 def assemble_contract_text(
@@ -504,14 +543,22 @@ def compute_notice_deadline(
     """Return notice deadline before expiration, or None when absent or evergreen."""
     if expiration_date is None or renewal_notice_days is None or term_type == "evergreen":
         return None
-    return expiration_date - timedelta(days=max(0, int(renewal_notice_days)))
+    try:
+        days = max(0, min(int(renewal_notice_days), MAX_NOTICE_DAYS))
+        return expiration_date - timedelta(days=days)
+    except (ValueError, TypeError, OverflowError):
+        return None
 
 
 def compute_alert_trigger_date(due_date: date | None, notice_lead_days: int | None) -> date | None:
     """Return alert trigger date before obligation due date, or None when absent."""
     if due_date is None or notice_lead_days is None:
         return None
-    return due_date - timedelta(days=max(0, int(notice_lead_days)))
+    try:
+        days = max(0, min(int(notice_lead_days), MAX_NOTICE_DAYS))
+        return due_date - timedelta(days=days)
+    except (ValueError, TypeError, OverflowError):
+        return None
 
 
 def compute_turnaround_hours(opened_at, responded_at) -> Decimal | None:
@@ -535,41 +582,44 @@ def risk_tier_from_score(score: int) -> str:
 
 def recompute_contract_risk(contract, *, save: bool = True) -> tuple[int, str]:
     """Recompute deterministic risk_score (0..100) and risk_tier from child records."""
+    if not getattr(contract, "pk", None):
+        contract.risk_score = 0
+        contract.risk_tier = "low"
+        return 0, "low"
+
     today = timezone.localdate()
-    total = 0
+    rnd_agg = contract.negotiation_rounds.exclude(status__in=("superseded", "rejected")).aggregate(
+        walk_away=Count("id", filter=Q(playbook_position_used="walk_away_breach")),
+        custom_dev=Count("id", filter=Q(playbook_position_used="custom_deviation")),
+        fb2=Count("id", filter=Q(playbook_position_used="fallback_tier_2")),
+        crit_risk=Count("id", filter=Q(deviation_risk="critical")),
+        high_risk=Count("id", filter=Q(deviation_risk="high")),
+    )
+    obl_agg = contract.obligations.exclude(status__in=("completed", "waived", "superseded")).aggregate(
+        breached=Count("id", filter=Q(status="breached")),
+        at_risk=Count("id", filter=Q(status="at_risk")),
+        overdue=Count("id", filter=Q(status__in=("pending", "in_progress"), due_date__lt=today)),
+        crit_risk=Count("id", filter=Q(risk_level="critical")),
+    )
 
-    for rnd in contract.negotiation_rounds.exclude(status="superseded").only(
-        "playbook_position_used", "deviation_risk"
-    ):
-        pos = rnd.playbook_position_used
-        if pos == "walk_away_breach":
-            total += 35
-        elif pos == "custom_deviation":
-            total += 15
-        elif pos == "fallback_tier_2":
-            total += 8
-        if rnd.deviation_risk == "critical":
-            total += 20
-        elif rnd.deviation_risk == "high":
-            total += 10
-
-    for obl in contract.obligations.exclude(status__in=("completed", "waived", "superseded")).only(
-        "status", "due_date", "risk_level"
-    ):
-        if obl.status == "breached":
-            total += 30
-        elif obl.status == "at_risk":
-            total += 12
-        elif obl.status in ("pending", "in_progress") and obl.due_date is not None and obl.due_date < today:
-            total += 10
-        if obl.risk_level == "critical":
-            total += 15
+    total = (
+        rnd_agg["walk_away"] * 35
+        + rnd_agg["custom_dev"] * 15
+        + rnd_agg["fb2"] * 8
+        + rnd_agg["crit_risk"] * 20
+        + rnd_agg["high_risk"] * 10
+        + obl_agg["breached"] * 30
+        + obl_agg["at_risk"] * 12
+        + obl_agg["overdue"] * 10
+        + obl_agg["crit_risk"] * 15
+    )
 
     score = min(100, total)
     tier = risk_tier_from_score(score)
+    unchanged = contract.risk_score == score and contract.risk_tier == tier
     contract.risk_score = score
     contract.risk_tier = tier
-    if save and contract.pk:
+    if save and not unchanged:
         contract.save(update_fields=["risk_score", "risk_tier", "updated_at"])
     return score, tier
 
