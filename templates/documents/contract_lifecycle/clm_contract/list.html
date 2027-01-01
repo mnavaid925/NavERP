@@ -8,9 +8,9 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>Contracts</span>
         </div>
         <h1 class="page-title">Contract Repository</h1>
@@ -36,6 +36,12 @@
             <i data-lucide="bar-chart-3"></i>
             <span>Analytics</span>
         </a>
+        {% if is_clm_admin %}
+        <a href="{% url 'documents:clm_dashboard_export' %}" class="btn btn-outline" title="Exports up to 10,000 tenant contracts (ignores current filters)">
+            <i data-lucide="download"></i>
+            <span>Export All CSV (max 10k)</span>
+        </a>
+        {% endif %}
         <a href="{% url 'documents:clm_contract_create' %}" class="btn btn-primary">
             <i data-lucide="plus"></i>
             <span>New Contract</span>
@@ -156,10 +162,9 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
                 <button type="submit" class="btn btn-primary">Filter</button>
                 <a href="{% url 'documents:clm_contract_list' %}" class="btn btn-outline">Reset</a>
-                <a href="{% url 'documents:clm_dashboard_export' %}" class="btn btn-outline">Export CSV</a>
             </div>
         </form>
     </div>
@@ -182,7 +187,7 @@
                     <th>Value (TCV)</th>
                     <th>Expires / Notice</th>
                     <th>Risk</th>
-                    <th>Actions</th>
+                    <th class="th-actions">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -219,9 +224,13 @@
                     <td>
                         <div class="table-actions">
                             <a href="{% url 'documents:clm_contract_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
+                            {% if item.lifecycle_stage == "draft" or item.lifecycle_stage == "internal_review" or item.lifecycle_stage == "negotiation" or item.lifecycle_stage == "pending_approval" %}
                             <a href="{% url 'documents:clm_contract_assemble' item.pk %}" class="btn btn-icon" title="Assemble" aria-label="Assemble {{ item.number }}"><i data-lucide="layers"></i></a>
+                            {% endif %}
+                            {% if item.lifecycle_stage != "terminated" and item.lifecycle_stage != "archived" %}
                             <a href="{% url 'documents:clm_contract_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
-                            {% if is_clm_admin %}
+                            {% endif %}
+                            {% if is_clm_admin and item.lifecycle_stage != "executed" and item.lifecycle_stage != "active" and item.lifecycle_stage != "expiring_soon" and item.lifecycle_stage != "renewed" and item.lifecycle_stage != "archived" %}
                             <form method="post" action="{% url 'documents:clm_contract_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete contract {{ item.number|escapejs }} and its rounds/obligations?');">
                                 {% csrf_token %}
                                 <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
@@ -239,13 +248,13 @@
         {% if page_obj.has_previous %}
         <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_type %}&amp;contract_type={{ contract_type|urlencode }}{% endif %}{% if direction %}&amp;direction={{ direction|urlencode }}{% endif %}{% if lifecycle_stage %}&amp;lifecycle_stage={{ lifecycle_stage|urlencode }}{% endif %}{% if execution_method %}&amp;execution_method={{ execution_method|urlencode }}{% endif %}{% if risk_tier %}&amp;risk_tier={{ risk_tier|urlencode }}{% endif %}{% if expiring_window %}&amp;expiring_window={{ expiring_window|urlencode }}{% endif %}{% if source_module %}&amp;source_module={{ source_module|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Prev</span>
         {% endif %}
         <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
         {% if page_obj.has_next %}
         <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_type %}&amp;contract_type={{ contract_type|urlencode }}{% endif %}{% if direction %}&amp;direction={{ direction|urlencode }}{% endif %}{% if lifecycle_stage %}&amp;lifecycle_stage={{ lifecycle_stage|urlencode }}{% endif %}{% if execution_method %}&amp;execution_method={{ execution_method|urlencode }}{% endif %}{% if risk_tier %}&amp;risk_tier={{ risk_tier|urlencode }}{% endif %}{% if expiring_window %}&amp;expiring_window={{ expiring_window|urlencode }}{% endif %}{% if source_module %}&amp;source_module={{ source_module|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Next</span>
         {% endif %}
     </div>
     {% endif %}
