@@ -15,24 +15,54 @@ import json
 import operator
 import re
 import statistics
-from datetime import date, datetime, timedelta
+import uuid
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Avg, Count, Max, Min, Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.html import escape
 from django.utils.text import slugify
 
 from apps.documents.models.WorkflowAutomation.DocumentRoutingRules import DocumentRoutingRule
 
-HEX_COLOR_RE = re.compile(r"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
+HEX_COLOR_RE = re.compile(r"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\Z")
 TOKEN_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}")
 FIELD_KEY_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 NESTED_QUANTIFIER_RE = re.compile(r"\([^)]*[+*][^)]*\)[+*]")
+_BACKREF_RE = re.compile(r"\\[1-9]")
+_QUANTIFIED_ALT_RE = re.compile(r"\([^)]*\|[^)]*\)[+*?]")
+_UNSAFE_HTML_BLOCK_RE = re.compile(r"<\s*(script|iframe|object|embed|style)\b[^>]*>.*?<\s*/\s*\1\s*>", re.IGNORECASE | re.DOTALL)
+_UNSAFE_HTML_VOID_RE = re.compile(r"<\s*(script|iframe|object|embed|link|meta)\b[^>]*/?\s*>", re.IGNORECASE)
+_UNSAFE_EVENT_ATTR_RE = re.compile(r"\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+_UNSAFE_URI_RE = re.compile(r"""(href|src|action|formaction)\s*=\s*(["']?)\s*(?:javascript|vbscript|data):[^"'\s>]*\2""", re.IGNORECASE)
+
+
+def _is_safe_regex_pattern(pattern):
+    """Reject ReDoS-prone regex constructs using stdlib checks (no external regex module required)."""
+    if not pattern or len(pattern) > MAX_REGEX_LEN:
+        return False
+    if "{" in pattern or "(?" in pattern:
+        return False
+    if _BACKREF_RE.search(pattern) or NESTED_QUANTIFIER_RE.search(pattern) or _QUANTIFIED_ALT_RE.search(pattern):
+        return False
+    return True
+
+
+def _sanitize_html_fragment(html):
+    """Defense-in-depth strip of active HTML tags, inline event handlers, and scriptable URIs."""
+    if not html:
+        return ""
+    cleaned = _UNSAFE_HTML_BLOCK_RE.sub("", str(html))
+    cleaned = _UNSAFE_HTML_VOID_RE.sub("", cleaned)
+    cleaned = _UNSAFE_EVENT_ATTR_RE.sub("", cleaned)
+    cleaned = _UNSAFE_URI_RE.sub(r'\1="#"', cleaned)
+    return cleaned
 
 MAX_REGEX_LEN = 200
 MAX_FORMULA_LEN = 256
@@ -115,10 +145,12 @@ def validate_redirect_url(url):
     text = str(url).strip()
     if not text:
         return True
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return False
     if text.startswith("//"):
         return False
     if text.startswith("/"):
-        return "\r" not in text and "\n" not in text and "\\" not in text
+        return "\\" not in text
     parsed = urlparse(text)
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
@@ -235,8 +267,8 @@ def validate_logic_rules_json(logic_rules_json, field_keys=None):
                 pattern = str(cond.get("value") or "")
                 if len(pattern) > MAX_REGEX_LEN:
                     errors.append(f"Logic rule #{idx} regex exceeds {MAX_REGEX_LEN} characters.")
-                elif NESTED_QUANTIFIER_RE.search(pattern):
-                    errors.append(f"Logic rule #{idx} regex pattern rejected (nested quantifier risk).")
+                elif not _is_safe_regex_pattern(pattern):
+                    errors.append(f"Logic rule #{idx} regex pattern rejected (unsafe construct).")
                 else:
                     try:
                         re.compile(pattern)
@@ -249,6 +281,8 @@ def validate_logic_rules_json(logic_rules_json, field_keys=None):
             target_field = str(rule.get("target_field") or "").strip()
             if not target_field:
                 errors.append(f"Logic rule #{idx} action '{action}' requires target_field.")
+            elif known and target_field not in known:
+                errors.append(f"Logic rule #{idx} targets unknown field '{target_field}'.")
         if action == "calculate":
             formula = str(rule.get("formula") or "").strip()
             if not formula:
@@ -270,16 +304,37 @@ def _to_number(value):
     if isinstance(value, bool) or value is None or value == "":
         return None
     if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, Decimal):
-        return float(value)
-    try:
-        num = float(str(value).strip().replace(",", ""))
-    except (TypeError, ValueError):
-        return None
+        num = float(value)
+    elif isinstance(value, Decimal):
+        num = float(value)
+    else:
+        s = str(value).strip().replace(",", "")
+        if not s or len(s) > 64:
+            return None
+        try:
+            num = float(s)
+        except (TypeError, ValueError):
+            return None
     if num != num or num in (float("inf"), float("-inf")):
         return None
     return num
+
+
+def _to_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        if value == 1:
+            return True
+        if value == 0:
+            return False
+        return None
+    text = str(value or "").strip().lower()
+    if text in ("true", "1", "yes", "on"):
+        return True
+    if text in ("false", "0", "no", "off"):
+        return False
+    return None
 
 
 def safe_eval_arithmetic(expression, context):
@@ -359,7 +414,11 @@ def evaluate_condition(condition, data):
 
     if op == "eq":
         if isinstance(actual, bool) or isinstance(expected, bool):
-            return bool(actual) == bool(expected) if str(actual).lower() in ("true", "false", "1", "0") else False
+            a_bool = _to_bool(actual)
+            e_bool = _to_bool(expected)
+            if a_bool is None or e_bool is None:
+                return False
+            return a_bool == e_bool
         return str(actual or "").strip().lower() == str(expected or "").strip().lower()
     if op == "ne":
         return not evaluate_condition({"field": field_key, "operator": "eq", "value": expected}, data)
@@ -396,7 +455,7 @@ def evaluate_condition(condition, data):
 
     if op == "regex_match":
         pattern = str(expected or "")
-        if not pattern or len(pattern) > MAX_REGEX_LEN or NESTED_QUANTIFIER_RE.search(pattern):
+        if not _is_safe_regex_pattern(pattern):
             return False
         try:
             target = str(actual or "")[:2000]
@@ -574,7 +633,7 @@ def validate_submission_payload(schema_json, logic_rules_json, response_data, *,
                     errors.append({"field": key, "code": "max_length", "message": f"{f.get('label', key)} must be at most {int(max_l)} characters."})
             if rules.get("pattern"):
                 pat = str(rules["pattern"])
-                if len(pat) <= MAX_REGEX_LEN and not NESTED_QUANTIFIER_RE.search(pat):
+                if _is_safe_regex_pattern(pat):
                     try:
                         if re.search(pat, text[:2000]) is None:
                             errors.append({"field": key, "code": "pattern", "message": f"{f.get('label', key)} does not match the required format."})
@@ -753,7 +812,7 @@ def _build_default_summary(submission, output_format):
     return "\n".join(lines)
 
 
-def assemble_document_content(rule, submission):
+def assemble_document_content(rule, submission, *, preloaded_sections=None):
     """Assemble safe merged document content & conditional TemplateSection clauses (NO SSTI)."""
     from apps.documents.models.DocumentAuthoring.TemplateSections import TemplateSection
 
@@ -794,10 +853,15 @@ def assemble_document_content(rule, submission):
     parts = []
     if rule.template_id and rule.template.tenant_id == rule.tenant_id:
         body_tpl = rule.template.content or ""
+        if output_format == "html":
+            body_tpl = _sanitize_html_fragment(body_tpl)
         parts.append(render_template_tokens(body_tpl, merge_values, output_format=output_format))
-        sections = list(
-            TemplateSection.objects.filter(tenant=rule.tenant, template=rule.template).order_by("order", "id")
-        )
+        if preloaded_sections is not None:
+            sections = preloaded_sections.get(rule.template_id, [])
+        else:
+            sections = list(
+                TemplateSection.objects.filter(tenant=rule.tenant, template=rule.template).order_by("order", "id")
+            )
         cond_map = {}
         if isinstance(rule.conditional_sections_json, dict):
             cond_map = {str(k): v for k, v in rule.conditional_sections_json.items()}
@@ -810,7 +874,8 @@ def assemble_document_content(rule, submission):
             cond = cond_map.get(str(sec.pk))
             if sec.is_mandatory or cond is None or evaluate_conditions(cond, data):
                 included_sections.append(sec.title)
-                sec_body = render_template_tokens(sec.content or "", merge_values, output_format=output_format)
+                sec_tpl = _sanitize_html_fragment(sec.content or "") if output_format == "html" else (sec.content or "")
+                sec_body = render_template_tokens(sec_tpl, merge_values, output_format=output_format)
                 if output_format == "html":
                     parts.append(f"<section><h2>{escape(sec.title)}</h2>{sec_body}</section>")
                 elif output_format == "markdown":
@@ -858,54 +923,78 @@ def _populate_metadata_for_doc(rule, submission, document, version, actor):
     if not mapping:
         return 0
     data = submission.response_data_json if isinstance(submission.response_data_json, dict) else {}
-    created_or_updated = 0
+    entries = []
     for schema_key, form_key in mapping.items():
         if not schema_key or not isinstance(form_key, str):
             continue
         raw_val = data.get(form_key)
         if raw_val is None or raw_val == "":
             continue
-        defaults = {
-            "schema": rule.metadata_schema if rule.metadata_schema_id and rule.metadata_schema.tenant_id == rule.tenant_id else None,
-            "field_label": schema_key.replace("_", " ").title()[:150],
-            "data_type": "text",
-            "value_text": apply_transform(raw_val, "none")[:2000],
-            "source": "template_inherited",
-            "validation_status": "valid",
-            "updated_by": actor if actor and getattr(actor, "is_authenticated", False) else None,
-        }
-        if version is not None:
-            DocumentMetadataValue.objects.update_or_create(
+        entries.append((str(schema_key)[:100], apply_transform(raw_val, "none")[:2000]))
+    if not entries:
+        return 0
+
+    field_names = [fn for fn, _ in entries]
+    if version is not None:
+        existing_qs = DocumentMetadataValue.objects.filter(
+            tenant=rule.tenant,
+            document=document,
+            version=version,
+            field_name__in=field_names,
+        )
+    else:
+        existing_qs = DocumentMetadataValue.objects.filter(
+            tenant=rule.tenant,
+            document=document,
+            version__isnull=True,
+            field_name__in=field_names,
+        )
+    existing_map = {row.field_name: row for row in existing_qs}
+
+    schema_obj = (
+        rule.metadata_schema
+        if rule.metadata_schema_id and rule.metadata_schema.tenant_id == rule.tenant_id
+        else None
+    )
+    actor_obj = actor if actor and getattr(actor, "is_authenticated", False) else None
+    to_update = []
+    created_or_updated = 0
+    for fn, val_text in entries:
+        label = fn.replace("_", " ").title()[:150]
+        if fn in existing_map:
+            row = existing_map[fn]
+            row.schema = schema_obj
+            row.field_label = label
+            row.data_type = "text"
+            row.value_text = val_text
+            row.source = "template_inherited"
+            row.validation_status = "valid"
+            row.updated_by = actor_obj
+            to_update.append(row)
+        else:
+            DocumentMetadataValue.objects.create(
                 tenant=rule.tenant,
                 document=document,
                 version=version,
-                field_name=str(schema_key)[:100],
-                defaults=defaults,
+                field_name=fn,
+                schema=schema_obj,
+                field_label=label,
+                data_type="text",
+                value_text=val_text,
+                source="template_inherited",
+                validation_status="valid",
+                updated_by=actor_obj,
             )
-        else:
-            existing = DocumentMetadataValue.objects.filter(
-                tenant=rule.tenant,
-                document=document,
-                version__isnull=True,
-                field_name=str(schema_key)[:100],
-            ).first()
-            if existing:
-                for attr, val in defaults.items():
-                    setattr(existing, attr, val)
-                existing.save()
-            else:
-                DocumentMetadataValue.objects.create(
-                    tenant=rule.tenant,
-                    document=document,
-                    version=None,
-                    field_name=str(schema_key)[:100],
-                    **defaults,
-                )
         created_or_updated += 1
+    if to_update:
+        DocumentMetadataValue.objects.bulk_update(
+            to_update,
+            ["schema", "field_label", "data_type", "value_text", "source", "validation_status", "updated_by"],
+        )
     return created_or_updated
 
 
-def run_document_rule(rule, submission, *, actor=None, request=None):
+def run_document_rule(rule, submission, *, actor=None, request=None, preloaded_sections=None):
     """Execute one FormDocumentRule safely inside transaction.atomic(). Honest: no PDF/DOCX binary."""
     from apps.documents.models.ApprovalWorkflow.DocumentApprovalWorkflows import DocumentApprovalWorkflow
     from apps.documents.models.DocumentAuthoring.DocumentDrafts import DocumentDraft
@@ -913,7 +1002,7 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
     from apps.documents.models.VersionControl.Documents import Document
     from apps.documents.models.VersionControl.DocumentVersions import DocumentVersion
     from apps.documents.models.WorkflowAutomation.DocumentProcessInstances import DocumentProcessInstance
-    from apps.documents.views.ElectronicForms._audit import record_form_audit
+    from apps.documents.services._ef_audit import record_form_audit
 
     if rule.tenant_id != submission.tenant_id or rule.form_id != submission.form_id:
         return {"ok": False, "skipped": True, "reason": "Rule tenant/form mismatch."}
@@ -923,8 +1012,11 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
 
     acting_user = actor if actor and getattr(actor, "is_authenticated", False) else None
     fallback_owner = acting_user or submission.form.owner
+    if fallback_owner is None:
+        return {"ok": False, "skipped": True, "reason": "No owner available for generated artifact."}
 
-    assembled = assemble_document_content(rule, submission)
+    tenant = submission.tenant
+    assembled = assemble_document_content(rule, submission, preloaded_sections=preloaded_sections)
     ext_map = {"html": "html", "markdown": "md", "plain_text": "txt", "json_snapshot": "json"}
     mime_map = {
         "html": "text/html",
@@ -944,11 +1036,12 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
     record_decl = None
     approval_wf = None
     process_inst = None
+    sub_update_fields = []
 
     with transaction.atomic():
         if rule.output_mode == "create_draft":
             draft = DocumentDraft.objects.create(
-                tenant=rule.tenant,
+                tenant=tenant,
                 title=assembled["title"],
                 document_type=_map_draft_doc_type(rule.target_document_type),
                 template=rule.template if rule.template_id and rule.template.tenant_id == rule.tenant_id else None,
@@ -960,7 +1053,7 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
                 related_party=submission.submitter_party,
             )
             submission.generated_draft = draft
-            submission.save(update_fields=["generated_draft", "updated_at"])
+            sub_update_fields.append("generated_draft")
 
         elif rule.output_mode == "create_document":
             tags = render_template_tokens(
@@ -970,7 +1063,7 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
             )[:500]
             base_slug = slugify(assembled["title"])[:220] or f"form-{submission.number.lower()}"
             document = Document.objects.create(
-                tenant=rule.tenant,
+                tenant=tenant,
                 title=assembled["title"],
                 slug=f"{base_slug}-{submission.number.lower()}"[:255],
                 description=f"Generated from {submission.form.number} / {submission.number} via {rule.number}.",
@@ -981,15 +1074,16 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
                 department=submission.form.department,
                 tags=tags,
             )
+            safe_fname = f"{uuid.uuid4().hex}-{submission.number}.{ext}"
             version = DocumentVersion(
-                tenant=rule.tenant,
+                tenant=tenant,
                 document=document,
                 version_label="1.0",
                 major_number=1,
                 minor_number=0,
                 patch_number=0,
                 version_type="major",
-                file_name=f"{submission.number}.{ext}",
+                file_name=safe_fname,
                 file_size=len(content_bytes),
                 file_hash=content_sha,
                 mime_type=mime,
@@ -999,14 +1093,14 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
                 status="draft",
                 author=fallback_owner,
             )
-            version.file.save(f"{submission.number}.{ext}", ContentFile(content_bytes), save=False)
+            version.file.save(safe_fname, ContentFile(content_bytes), save=False)
             version.save()
             submission.generated_document = document
             submission.generated_version = version
-            submission.save(update_fields=["generated_document", "generated_version", "updated_at"])
+            sub_update_fields.extend(["generated_document", "generated_version"])
 
         elif rule.output_mode == "create_version":
-            target_doc = (
+            target_doc_ref = (
                 submission.generated_document
                 if submission.generated_document_id and submission.generated_document.tenant_id == rule.tenant_id
                 else (
@@ -1015,21 +1109,23 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
                     else None
                 )
             )
-            if not target_doc:
+            if not target_doc_ref:
                 return {"ok": False, "skipped": True, "reason": "No target document configured for create_version."}
-            latest = target_doc.versions.filter(tenant=rule.tenant).order_by("-major_number", "-minor_number", "-patch_number", "-id").first()
+            target_doc = Document.objects.select_for_update().get(pk=target_doc_ref.pk, tenant=tenant)
+            latest = target_doc.versions.filter(tenant=tenant).order_by("-major_number", "-minor_number", "-patch_number", "-id").first()
             major = latest.major_number if latest else 1
             minor = (latest.minor_number + 1) if latest else 0
             label = f"{major}.{minor}"
+            safe_fname = f"{uuid.uuid4().hex}-{submission.number}-v{label}.{ext}"
             version = DocumentVersion(
-                tenant=rule.tenant,
+                tenant=tenant,
                 document=target_doc,
                 version_label=label,
                 major_number=major,
                 minor_number=minor,
                 patch_number=0,
                 version_type="minor",
-                file_name=f"{submission.number}-v{label}.{ext}",
+                file_name=safe_fname,
                 file_size=len(content_bytes),
                 file_hash=content_sha,
                 mime_type=mime,
@@ -1039,12 +1135,12 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
                 status="draft",
                 author=fallback_owner,
             )
-            version.file.save(f"{submission.number}-v{label}.{ext}", ContentFile(content_bytes), save=False)
+            version.file.save(safe_fname, ContentFile(content_bytes), save=False)
             version.save()
             document = target_doc
             submission.generated_document = target_doc
             submission.generated_version = version
-            submission.save(update_fields=["generated_document", "generated_version", "updated_at"])
+            sub_update_fields.extend(["generated_document", "generated_version"])
 
         elif rule.output_mode == "populate_metadata_only":
             document = (
@@ -1062,24 +1158,23 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
         if document is not None:
             metadata_count = _populate_metadata_for_doc(rule, submission, document, version, acting_user)
 
-            if rule.auto_declare_record and rule.retention_schedule_id and fallback_owner is not None:
-                if rule.retention_schedule.tenant_id == rule.tenant_id:
-                    record_decl = RecordDeclaration.objects.create(
-                        tenant=rule.tenant,
-                        document=document,
-                        version=version,
-                        retention_schedule=rule.retention_schedule,
-                        declared_by=fallback_owner,
-                        declaration_mode="automatic_rule",
-                        version_hash_snapshot=content_sha,
-                        notes=f"Auto-declared from form rule {rule.number} / submission {submission.number}.",
-                    )
-                    submission.record_declaration = record_decl
-                    submission.save(update_fields=["record_declaration", "updated_at"])
+            if rule.auto_declare_record and rule.retention_schedule_id and rule.retention_schedule.tenant_id == rule.tenant_id:
+                record_decl = RecordDeclaration.objects.create(
+                    tenant=tenant,
+                    document=document,
+                    version=version,
+                    retention_schedule=rule.retention_schedule,
+                    declared_by=fallback_owner,
+                    declaration_mode="automatic_rule",
+                    version_hash_snapshot=content_sha,
+                    notes=f"Auto-declared from form rule {rule.number} / submission {submission.number}.",
+                )
+                submission.record_declaration = record_decl
+                sub_update_fields.append("record_declaration")
 
             if rule.auto_start_approval:
                 approval_wf = DocumentApprovalWorkflow.objects.create(
-                    tenant=rule.tenant,
+                    tenant=tenant,
                     document=document,
                     version=version,
                     title=f"Form Approval: {assembled['title']}"[:255],
@@ -1089,11 +1184,11 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
                     department=submission.form.department,
                 )
                 submission.approval_workflow = approval_wf
-                submission.save(update_fields=["approval_workflow", "updated_at"])
+                sub_update_fields.append("approval_workflow")
 
             if rule.auto_start_process and rule.process_definition_id and rule.process_definition.tenant_id == rule.tenant_id:
                 process_inst = DocumentProcessInstance.objects.create(
-                    tenant=rule.tenant,
+                    tenant=tenant,
                     process_definition=rule.process_definition,
                     document=document,
                     version=version,
@@ -1103,11 +1198,16 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
                     status="queued",
                 )
                 submission.process_instance = process_inst
-                submission.save(update_fields=["process_instance", "updated_at"])
+                sub_update_fields.append("process_instance")
+
+        if sub_update_fields:
+            deduped_fields = list(dict.fromkeys(sub_update_fields))
+            deduped_fields.append("updated_at")
+            submission.save(update_fields=deduped_fields)
 
         record_form_audit(
             request,
-            tenant=rule.tenant,
+            tenant=tenant,
             document=document,
             version=version,
             action_type="form_doc_generated",
@@ -1138,28 +1238,53 @@ def run_document_rule(rule, submission, *, actor=None, request=None):
     }
 
 
-def run_matching_document_rules(submission, trigger_event, *, actor=None, request=None):
-    """Run all active FormDocumentRules matching `trigger_event` ordered by priority."""
+def preload_template_sections(tenant, rules):
+    """Batch-fetch TemplateSection rows for all templates referenced by a list of rules."""
+    from apps.documents.models.DocumentAuthoring.TemplateSections import TemplateSection
+
+    template_ids = {r.template_id for r in rules if r.template_id and r.template.tenant_id == tenant.pk}
+    if not template_ids:
+        return {}
+    grouped = {}
+    for sec in (
+        TemplateSection.objects.filter(tenant=tenant, template_id__in=template_ids)
+        .order_by("template_id", "order", "id")
+    ):
+        grouped.setdefault(sec.template_id, []).append(sec)
+    return grouped
+
+
+def run_matching_document_rules(submission, trigger_event, *, trigger_events=None, actor=None, request=None):
+    """Run all active FormDocumentRules matching trigger_event(s) ordered by priority."""
     from apps.documents.models.ElectronicForms.FormDocumentRules import FormDocumentRule
 
+    qs = FormDocumentRule.objects.filter(
+        tenant=submission.tenant,
+        form=submission.form,
+        is_active=True,
+    )
+    if trigger_events is not None:
+        qs = qs.filter(trigger_event__in=list(trigger_events))
+    else:
+        qs = qs.filter(trigger_event=trigger_event)
+
     rules = list(
-        FormDocumentRule.objects.filter(
-            tenant=submission.tenant,
-            form=submission.form,
-            is_active=True,
-            trigger_event=trigger_event,
-        )
-        .select_related(
+        qs.select_related(
             "template",
             "target_folder",
             "target_document",
             "metadata_schema",
             "retention_schedule",
             "process_definition",
-        )
-        .order_by("priority", "id")
+        ).order_by("priority", "id")
     )
-    return [run_document_rule(rule, submission, actor=actor, request=request) for rule in rules]
+    if not rules:
+        return []
+    sections_by_tpl = preload_template_sections(submission.tenant, rules)
+    return [
+        run_document_rule(rule, submission, actor=actor, request=request, preloaded_sections=sections_by_tpl)
+        for rule in rules
+    ]
 
 
 def is_submission_step_overdue(submission, step, now=None):
@@ -1193,59 +1318,75 @@ def compute_form_analytics(tenant, *, form=None, date_from=None, date_to=None):
     if form is not None:
         form_qs = form_qs.filter(pk=form.pk)
         sub_qs = sub_qs.filter(form=form)
-    if date_from is not None:
-        sub_qs = sub_qs.filter(created_at__date__gte=date_from)
-    if date_to is not None:
-        sub_qs = sub_qs.filter(created_at__date__lte=date_to)
 
-    form_rows = list(form_qs.only("id", "view_count", "start_count", "submission_count", "schema_json"))
+    tz = timezone.get_current_timezone()
+    is_date_filtered = date_from is not None or date_to is not None
+    if date_from is not None:
+        start_dt = timezone.make_aware(datetime.combine(date_from, time.min), tz)
+        sub_qs = sub_qs.filter(created_at__gte=start_dt)
+    if date_to is not None:
+        end_dt = timezone.make_aware(datetime.combine(date_to + timedelta(days=1), time.min), tz)
+        sub_qs = sub_qs.filter(created_at__lt=end_dt)
+
+    form_rows = list(form_qs.only("id", "view_count", "start_count", "submission_count"))
     total_views = sum(f.view_count for f in form_rows)
     total_starts = sum(f.start_count for f in form_rows)
-    total_recorded_submissions = sub_qs.count()
 
     agg = sub_qs.aggregate(
+        total_count=Count("id"),
         avg_seconds=Avg("completion_seconds", filter=Q(completion_seconds__isnull=False)),
         min_seconds=Min("completion_seconds", filter=Q(completion_seconds__isnull=False)),
         max_seconds=Max("completion_seconds", filter=Q(completion_seconds__isnull=False)),
         avg_completion_pct=Avg("field_completion_pct", filter=Q(field_completion_pct__isnull=False)),
         completed_count=Count("id", filter=Q(status__in=["approved", "completed"])),
         draft_count=Count("id", filter=Q(status="draft")),
-        submitted_count=Count("id", filter=~Q(status="draft")),
+        submitted_count=Count("id", filter=~Q(status__in=["draft", "spam", "withdrawn"])),
     )
+    total_recorded_submissions = agg["total_count"] or 0
 
-    # Pull bounded subset for median, per-field completion, and drop-off analysis
+    status_counts = {
+        row["status"]: row["c"]
+        for row in sub_qs.values("status").annotate(c=Count("id"))
+    }
+    channel_counts = {
+        row["submission_channel"]: row["c"]
+        for row in sub_qs.values("submission_channel").annotate(c=Count("id"))
+    }
+    dropoff_counts = {
+        row["last_field_interacted"]: row["c"]
+        for row in sub_qs.filter(status="draft")
+        .exclude(last_field_interacted="")
+        .values("last_field_interacted")
+        .annotate(c=Count("id"))
+    }
+    trend_rows = [
+        {"date": row["day"].isoformat(), "count": row["c"]}
+        for row in (
+            sub_qs.annotate(day=TruncDate("created_at"))
+            .values("day")
+            .annotate(c=Count("id"))
+            .order_by("-day")[:30]
+        )
+        if row["day"] is not None
+    ]
+    trend_rows.reverse()
+
+    # Pull bounded subset strictly for median & per-field completion analysis
     recent_subs = list(
         sub_qs.only(
             "id",
-            "form_id",
-            "status",
-            "submission_channel",
             "schema_snapshot_json",
             "response_data_json",
             "computed_values_json",
             "completion_seconds",
-            "last_field_interacted",
-            "created_at",
         ).order_by("-created_at")[:500]
     )
 
     durations = [s.completion_seconds for s in recent_subs if s.completion_seconds is not None]
     median_seconds = round(float(statistics.median(durations)), 1) if durations else None
 
-    status_counts = {}
-    channel_counts = {}
-    dropoff_counts = {}
-    trend_counts = {}
     field_stats = {}
-
     for s in recent_subs:
-        status_counts[s.status] = status_counts.get(s.status, 0) + 1
-        channel_counts[s.submission_channel] = channel_counts.get(s.submission_channel, 0) + 1
-        if s.status == "draft" and s.last_field_interacted:
-            dropoff_counts[s.last_field_interacted] = dropoff_counts.get(s.last_field_interacted, 0) + 1
-        day_key = s.created_at.date().isoformat()
-        trend_counts[day_key] = trend_counts.get(day_key, 0) + 1
-
         snapshot_fields = extract_fields_list(s.schema_snapshot_json)
         skipped = set()
         if isinstance(s.computed_values_json, dict) and isinstance(s.computed_values_json.get("skipped_fields"), list):
@@ -1289,11 +1430,11 @@ def compute_form_analytics(tenant, *, form=None, date_from=None, date_to=None):
         {"code": k, "label": channel_label_map.get(k, k), "count": v, "badge": ElectronicFormSubmission.CHANNEL_CSS.get(k, "badge-slate")}
         for k, v in sorted(channel_counts.items(), key=lambda pair: -pair[1])
     ]
-    trend_rows = [{"date": d, "count": c} for d, c in sorted(trend_counts.items())[-30:]]
 
+    # Avoid dividing date-filtered submissions by all-time start_count (NULL != fabricated ratio).
     conversion_pct = (
-        round((agg["submitted_count"] / total_starts) * 100, 1)
-        if total_starts > 0
+        round(((agg["submitted_count"] or 0) / total_starts) * 100, 1)
+        if (total_starts > 0 and not is_date_filtered)
         else None
     )
 
@@ -1306,6 +1447,7 @@ def compute_form_analytics(tenant, *, form=None, date_from=None, date_to=None):
         "draft_count": agg["draft_count"] or 0,
         "completed_count": agg["completed_count"] or 0,
         "conversion_pct": conversion_pct,
+        "conversion_suppressed_by_date": bool(is_date_filtered and total_starts > 0),
         "avg_completion_seconds": round(float(agg["avg_seconds"]), 1) if agg["avg_seconds"] is not None else None,
         "median_completion_seconds": median_seconds,
         "min_completion_seconds": agg["min_seconds"],
