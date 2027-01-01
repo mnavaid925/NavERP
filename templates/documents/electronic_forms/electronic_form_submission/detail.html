@@ -23,10 +23,12 @@
     </div>
     <div class="page-actions flex-wrap">
         <a href="{% url 'documents:electronic_form_detail' obj.form.pk %}" class="btn btn-outline">{{ obj.form.number }}</a>
+        {% if can_edit_submission %}
         <a href="{% url 'documents:electronic_form_submission_edit' obj.pk %}" class="btn btn-outline">
             <i data-lucide="pencil"></i>
             <span>Edit</span>
         </a>
+        {% endif %}
         <a href="{% url 'documents:electronic_form_submission_list' %}" class="btn btn-outline">Back to List</a>
     </div>
 </div>
@@ -91,7 +93,7 @@
                         <dt class="text-xs text-muted uppercase">Consent Proof</dt>
                         <dd class="mt-1 text-xs">
                             {% if obj.consent_captured %}<span class="badge badge-green">Captured</span>{% else %}<span class="badge badge-slate">Not Captured</span>{% endif %}
-                            {% if obj.consent_record %}<span class="text-muted ml-1">(#{{ obj.consent_record.pk }})</span>{% endif %}
+                            {% if obj.consent_record %}<span class="text-muted ms-1">(#{{ obj.consent_record.pk }})</span>{% endif %}
                         </dd>
                     </div>
                     <div>
@@ -115,7 +117,7 @@
         <div class="card border-red-200 dark:border-red-800">
             <div class="card-header"><span class="font-semibold text-red-700 dark:text-red-300">Validation Errors ({{ validation_errors|length }})</span></div>
             <div class="card-body">
-                <ul class="list-disc pl-5 text-sm text-red-700 dark:text-red-300 space-y-1">
+                <ul class="list-disc ps-5 text-sm text-red-700 dark:text-red-300 space-y-1">
                     {% for err in validation_errors %}
                     <li><strong>{{ err.field }}:</strong> {{ err.message }}</li>
                     {% endfor %}
@@ -135,7 +137,7 @@
                         <tr>
                             <td class="font-medium text-sm">{{ item.label }}</td>
                             <td class="font-mono text-xs text-muted">{{ item.key }}</td>
-                            <td class="text-sm break-words">{% if item.value %}{{ item.value }}{% else %}—{% endif %}</td>
+                            <td class="text-sm break-words">{% if item.value is False %}False{% elif item.value is True %}True{% elif item.value is not None and item.value != "" %}{{ item.value }}{% else %}—{% endif %}</td>
                             <td>
                                 {% if item.skipped %}<span class="badge badge-muted">Skipped</span>{% else %}<span class="badge badge-info">Shown</span>{% endif %}
                             </td>
@@ -199,6 +201,7 @@
             <div class="card-body space-y-2 text-sm">
                 <div><span class="text-xs text-muted uppercase">Draft:</span> {% if obj.generated_draft %}<a href="{% url 'documents:draft_detail' obj.generated_draft.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.generated_draft.number }}</a>{% else %}—{% endif %}</div>
                 <div><span class="text-xs text-muted uppercase">Document:</span> {% if obj.generated_document %}<a href="{% url 'documents:document_detail' obj.generated_document.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.generated_document.number }}</a>{% else %}—{% endif %}</div>
+                <div><span class="text-xs text-muted uppercase">Version:</span> {% if obj.generated_version %}<a href="{% url 'documents:document_version_detail' obj.generated_version.pk %}" class="text-brand hover:underline font-mono text-xs">v{{ obj.generated_version.version_label }}</a>{% else %}—{% endif %}</div>
                 <div><span class="text-xs text-muted uppercase">Approval WF:</span> {% if obj.approval_workflow %}<a href="{% url 'documents:workflow_detail' obj.approval_workflow.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.approval_workflow.number }}</a>{% else %}—{% endif %}</div>
                 <div><span class="text-xs text-muted uppercase">BPM Instance:</span> {% if obj.process_instance %}<a href="{% url 'documents:process_instance_detail' obj.process_instance.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.process_instance.number }}</a>{% else %}—{% endif %}</div>
                 <div><span class="text-xs text-muted uppercase">Record Decl:</span> {% if obj.record_declaration %}<a href="{% url 'documents:record_declaration_detail' obj.record_declaration.pk %}" class="text-brand hover:underline font-mono text-xs">{{ obj.record_declaration.number }}</a>{% else %}—{% endif %}</div>
@@ -243,6 +246,7 @@
         </div>
         {% endif %}
 
+        {% if can_generate_doc %}
         <div class="card">
             <div class="card-header"><span class="font-semibold">Run Document Rule</span></div>
             <div class="card-body space-y-2">
@@ -267,11 +271,12 @@
                 {% endif %}
             </div>
         </div>
+        {% endif %}
 
-        {% if user.is_superuser or user.is_tenant_admin %}
+        {% if is_form_admin %}
         <div class="card">
             <div class="card-body">
-                <form method="post" action="{% url 'documents:electronic_form_submission_delete' obj.pk %}" onsubmit="return confirm('Delete submission {{ obj.number }}?');">
+                <form method="post" action="{% url 'documents:electronic_form_submission_delete' obj.pk %}" onsubmit="return confirm('Delete submission {{ obj.number|escapejs }}?');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-danger w-full">Delete Submission</button>
                 </form>
