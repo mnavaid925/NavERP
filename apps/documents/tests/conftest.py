@@ -1380,3 +1380,696 @@ def archival_preservation_tenant_b_bundle(db, tenant_b, admin_b):
 
 
 
+
+# ===== 13.15 Electronic Forms & Data Capture =====
+
+ELECTRONIC_FORMS_PASSCODE = "Passcode2027!"
+
+ELECTRONIC_FORMS_MODEL_FIELDS = {
+    "ElectronicForm": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "title",
+        "slug",
+        "description",
+        "category",
+        "status",
+        "version_number",
+        "published_at",
+        "schema_json",
+        "logic_rules_json",
+        "theme_config_json",
+        "accent_color",
+        "allow_web_intake",
+        "allow_mobile_intake",
+        "allow_kiosk_mode",
+        "allow_anonymous_public",
+        "public_token",
+        "require_passcode",
+        "passcode_hash",
+        "kiosk_auto_reset_seconds",
+        "kiosk_idle_timeout_seconds",
+        "allow_save_and_resume",
+        "allow_offline_cache",
+        "consent_required",
+        "rate_limit_per_hour",
+        "max_submissions",
+        "opens_at",
+        "closes_at",
+        "default_folder",
+        "metadata_schema",
+        "retention_schedule",
+        "process_definition",
+        "default_kiosk_device",
+        "consent_purpose",
+        "notification_rule",
+        "department",
+        "owner",
+        "default_document_type",
+        "default_classification",
+        "view_count",
+        "start_count",
+        "submission_count",
+    ),
+    "FormWorkflowStep": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "form",
+        "step_order",
+        "name",
+        "description",
+        "step_type",
+        "assignment_mode",
+        "assignee_user",
+        "assignee_role",
+        "assignee_org_unit",
+        "assignee_field_key",
+        "condition_json",
+        "on_approve_action",
+        "on_approve_target_step",
+        "on_reject_action",
+        "on_reject_target_step",
+        "sla_hours",
+        "escalation_user",
+        "escalation_role",
+        "notification_template",
+        "notification_rule",
+        "notify_submitter_on_enter",
+        "notify_submitter_on_complete",
+        "is_required",
+        "is_active",
+    ),
+    "FormDocumentRule": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "form",
+        "name",
+        "is_active",
+        "priority",
+        "trigger_event",
+        "output_mode",
+        "output_format",
+        "template",
+        "target_folder",
+        "target_document",
+        "metadata_schema",
+        "title_pattern",
+        "condition_json",
+        "field_mapping_json",
+        "conditional_sections_json",
+        "metadata_mapping_json",
+        "naming_tags_pattern",
+        "target_document_type",
+        "target_classification",
+        "auto_declare_record",
+        "retention_schedule",
+        "auto_start_approval",
+        "auto_start_process",
+        "process_definition",
+        "webhook_trigger",
+        "notes",
+    ),
+    "ElectronicFormSubmission": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "form",
+        "submission_channel",
+        "form_version_snapshot",
+        "schema_snapshot_json",
+        "status",
+        "response_data_json",
+        "computed_values_json",
+        "validation_status",
+        "validation_errors_json",
+        "step_history_json",
+        "current_step_order",
+        "started_at",
+        "submitted_at",
+        "completed_at",
+        "completion_seconds",
+        "total_visible_fields",
+        "answered_fields_count",
+        "field_completion_pct",
+        "last_field_interacted",
+        "offline_client_id",
+        "resume_token_hash",
+        "submitter_user",
+        "submitter_party",
+        "submitter_name",
+        "submitter_email",
+        "ip_address",
+        "user_agent",
+        "consent_captured",
+        "consent_timestamp",
+        "consent_record",
+        "signature_data_ref",
+        "submission_hash",
+        "uploaded_attachment",
+        "kiosk_device",
+        "generated_draft",
+        "generated_document",
+        "generated_version",
+        "approval_workflow",
+        "process_instance",
+        "record_declaration",
+        "notes",
+    ),
+}
+
+ELECTRONIC_FORMS_FORM_FIELDS = {
+    "ElectronicFormForm": (
+        "title",
+        "slug",
+        "description",
+        "category",
+        "schema_json",
+        "logic_rules_json",
+        "theme_config_json",
+        "accent_color",
+        "allow_web_intake",
+        "allow_mobile_intake",
+        "allow_kiosk_mode",
+        "allow_anonymous_public",
+        "kiosk_auto_reset_seconds",
+        "kiosk_idle_timeout_seconds",
+        "allow_save_and_resume",
+        "allow_offline_cache",
+        "consent_required",
+        "rate_limit_per_hour",
+        "max_submissions",
+        "opens_at",
+        "closes_at",
+        "default_folder",
+        "metadata_schema",
+        "retention_schedule",
+        "process_definition",
+        "default_kiosk_device",
+        "consent_purpose",
+        "notification_rule",
+        "department",
+        "default_document_type",
+        "default_classification",
+    ),
+    "ElectronicFormPasscodeForm": (
+        "passcode",
+        "confirm_passcode",
+        "clear_passcode",
+    ),
+    "FormWorkflowStepForm": (
+        "form",
+        "step_order",
+        "name",
+        "description",
+        "step_type",
+        "assignment_mode",
+        "assignee_user",
+        "assignee_role",
+        "assignee_org_unit",
+        "assignee_field_key",
+        "condition_json",
+        "on_approve_action",
+        "on_approve_target_step",
+        "on_reject_action",
+        "on_reject_target_step",
+        "sla_hours",
+        "escalation_user",
+        "escalation_role",
+        "notification_template",
+        "notification_rule",
+        "notify_submitter_on_enter",
+        "notify_submitter_on_complete",
+        "is_required",
+        "is_active",
+    ),
+    "FormDocumentRuleForm": (
+        "form",
+        "name",
+        "is_active",
+        "priority",
+        "trigger_event",
+        "output_mode",
+        "output_format",
+        "template",
+        "target_folder",
+        "target_document",
+        "metadata_schema",
+        "title_pattern",
+        "condition_json",
+        "field_mapping_json",
+        "conditional_sections_json",
+        "metadata_mapping_json",
+        "naming_tags_pattern",
+        "target_document_type",
+        "target_classification",
+        "auto_declare_record",
+        "retention_schedule",
+        "auto_start_approval",
+        "auto_start_process",
+        "process_definition",
+        "webhook_trigger",
+        "notes",
+    ),
+    "ElectronicFormSubmissionForm": (
+        "form",
+        "submission_channel",
+        "response_data_json",
+        "offline_client_id",
+        "submitter_party",
+        "submitter_name",
+        "submitter_email",
+        "consent_captured",
+        "signature_data_ref",
+        "uploaded_attachment",
+        "kiosk_device",
+        "notes",
+    ),
+}
+
+ELECTRONIC_FORMS_URL_NAMES = (
+    # ElectronicForm (15)
+    "electronic_form_list",
+    "electronic_form_create",
+    "electronic_form_public_intake",
+    "electronic_form_kiosk_intake",
+    "electronic_form_detail",
+    "electronic_form_edit",
+    "electronic_form_delete",
+    "electronic_form_builder",
+    "electronic_form_builder_save",
+    "electronic_form_preview",
+    "electronic_form_publish",
+    "electronic_form_pause",
+    "electronic_form_archive",
+    "electronic_form_set_passcode",
+    "electronic_form_rotate_token",
+    # FormWorkflowStep (6)
+    "form_workflow_step_list",
+    "form_workflow_step_create",
+    "form_workflow_step_reorder",
+    "form_workflow_step_detail",
+    "form_workflow_step_edit",
+    "form_workflow_step_delete",
+    # FormDocumentRule (6)
+    "form_document_rule_list",
+    "form_document_rule_create",
+    "form_document_rule_detail",
+    "form_document_rule_edit",
+    "form_document_rule_delete",
+    "form_document_rule_test_merge",
+    # ElectronicFormSubmission (11)
+    "electronic_form_submission_list",
+    "electronic_form_submission_create",
+    "form_approval_inbox",
+    "electronic_form_analytics",
+    "electronic_form_submission_export",
+    "electronic_form_submission_resume",
+    "electronic_form_submission_detail",
+    "electronic_form_submission_edit",
+    "electronic_form_submission_delete",
+    "electronic_form_submission_step_action",
+    "electronic_form_submission_generate_doc",
+)
+
+
+def _electronic_forms_build_submission(
+    *,
+    tenant,
+    form_obj,
+    status,
+    response_data,
+    channel="web",
+    submitter_user=None,
+    submitter_name="",
+    submitter_email="",
+    completion_seconds=None,
+    consent_captured=False,
+    issue_resume=False,
+):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.documents.models.ElectronicForms.ElectronicFormSubmissions import (
+        ElectronicFormSubmission,
+    )
+    from apps.documents.services.electronic_forms import validate_submission_payload
+
+    now = timezone.now()
+    val_result = validate_submission_payload(
+        form_obj.field_list,
+        form_obj.logic_rules_json or [],
+        response_data,
+    )
+    computed_payload = dict(val_result["computed_values"])
+    if val_result["skipped_fields"]:
+        computed_payload["skipped_fields"] = val_result["skipped_fields"]
+
+    if status == "draft":
+        started_at = now
+        submitted_at = None
+        final_completion_seconds = None
+    else:
+        final_completion_seconds = completion_seconds
+        submitted_at = now
+        started_at = now - timedelta(seconds=completion_seconds) if completion_seconds is not None else None
+
+    sub = ElectronicFormSubmission(
+        tenant=tenant,
+        form=form_obj,
+        submission_channel=channel,
+        form_version_snapshot=form_obj.version_number,
+        schema_snapshot_json=form_obj.field_list,
+        status=status,
+        response_data_json=response_data,
+        computed_values_json=computed_payload,
+        validation_status=val_result["validation_status"],
+        validation_errors_json=val_result["errors"],
+        started_at=started_at,
+        submitted_at=submitted_at,
+        completion_seconds=final_completion_seconds,
+        total_visible_fields=val_result["total_visible_fields"],
+        answered_fields_count=val_result["answered_fields_count"],
+        field_completion_pct=val_result["field_completion_pct"],
+        submitter_user=submitter_user,
+        submitter_name=submitter_name,
+        submitter_email=submitter_email,
+        consent_captured=consent_captured,
+        consent_timestamp=now if consent_captured else None,
+    )
+    if status != "draft":
+        sub.submission_hash = sub.compute_submission_hash()
+    raw_token = None
+    if issue_resume:
+        raw_token = sub.issue_resume_token()
+        sub._raw_resume_token = raw_token
+    sub.full_clean()
+    sub.save()
+    return (sub, raw_token) if issue_resume else sub
+
+
+@pytest.fixture
+def electronic_forms_vendor_form(db, tenant_a, admin_user):
+    """Published tenant_a ElectronicForm with conditional tax_exempt -> exemption_note and calculated buffer_estimate."""
+    from django.utils import timezone
+
+    from apps.documents.models.ElectronicForms.ElectronicForms import ElectronicForm
+
+    obj = ElectronicForm(
+        tenant=tenant_a,
+        title="Vendor Onboarding Form",
+        slug="vendor-onboarding-form",
+        description="Supplier intake form with conditional tax exemption note and buffer estimate.",
+        category="vendor",
+        status="published",
+        version_number=1,
+        published_at=timezone.now(),
+        schema_json=[
+            {"key": "vendor_name", "label": "Vendor Name", "type": "short_text", "page": 1, "order": 10, "required": True},
+            {"key": "contact_email", "label": "Contact Email", "type": "email", "page": 1, "order": 20, "required": True},
+            {
+                "key": "estimated_spend",
+                "label": "Estimated Spend",
+                "type": "decimal",
+                "page": 1,
+                "order": 30,
+                "required": False,
+                "validation": {"min": 0},
+            },
+            {
+                "key": "buffer_estimate",
+                "label": "Buffer Estimate",
+                "type": "calculated",
+                "page": 1,
+                "order": 40,
+                "required": False,
+                "formula": "round(estimated_spend * 1.15, 2)",
+            },
+            {"key": "tax_exempt", "label": "Tax Exempt", "type": "checkbox", "page": 1, "order": 50, "required": False},
+            {"key": "exemption_note", "label": "Exemption Note", "type": "long_text", "page": 1, "order": 60, "required": False},
+        ],
+        logic_rules_json=[
+            {
+                "logic": "all_and",
+                "conditions": [{"field": "tax_exempt", "operator": "eq", "value": True}],
+                "action": "show",
+                "target_field": "exemption_note",
+            },
+            {
+                "logic": "all_and",
+                "conditions": [{"field": "tax_exempt", "operator": "eq", "value": True}],
+                "action": "require",
+                "target_field": "exemption_note",
+            },
+        ],
+        theme_config_json={
+            "layout_mode": "single_page",
+            "show_progress_bar": True,
+            "confirmation_message": "Thank you for your vendor submission.",
+        },
+        allow_web_intake=True,
+        allow_mobile_intake=True,
+        allow_kiosk_mode=False,
+        allow_anonymous_public=True,
+        allow_save_and_resume=True,
+        owner=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def electronic_forms_kiosk_form(db, tenant_a, admin_user):
+    """Published tenant_a kiosk ElectronicForm (authenticated only, offline cache flag set)."""
+    from django.utils import timezone
+
+    from apps.documents.models.ElectronicForms.ElectronicForms import ElectronicForm
+
+    obj = ElectronicForm(
+        tenant=tenant_a,
+        title="Lobby Kiosk Check-In",
+        slug="lobby-kiosk-check-in",
+        description="Authenticated kiosk intake station form.",
+        category="intake",
+        status="published",
+        version_number=1,
+        published_at=timezone.now(),
+        schema_json=[
+            {"key": "visitor_name", "label": "Visitor Name", "type": "short_text", "page": 1, "order": 10, "required": True},
+            {"key": "host_name", "label": "Host Name", "type": "short_text", "page": 1, "order": 20, "required": False},
+        ],
+        allow_web_intake=True,
+        allow_mobile_intake=True,
+        allow_kiosk_mode=True,
+        allow_anonymous_public=False,
+        allow_offline_cache=True,
+        kiosk_auto_reset_seconds=15,
+        kiosk_idle_timeout_seconds=120,
+        owner=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def electronic_forms_protected_form(db, tenant_a, admin_user):
+    """Published tenant_a anonymous ElectronicForm gated by consent and passcode."""
+    from django.utils import timezone
+
+    from apps.documents.models.ElectronicForms.ElectronicForms import ElectronicForm
+
+    obj = ElectronicForm(
+        tenant=tenant_a,
+        title="Protected Compliance Intake",
+        slug="protected-compliance-intake",
+        description="Consent-required and passcode-gated compliance attestation form.",
+        category="compliance",
+        status="published",
+        version_number=1,
+        published_at=timezone.now(),
+        schema_json=[
+            {"key": "full_name", "label": "Full Name", "type": "short_text", "page": 1, "order": 10, "required": True},
+            {"key": "attestation_email", "label": "Attestation Email", "type": "email", "page": 1, "order": 20, "required": True},
+        ],
+        allow_web_intake=True,
+        allow_mobile_intake=True,
+        allow_anonymous_public=True,
+        consent_required=True,
+        owner=admin_user,
+    )
+    obj.set_passcode(ELECTRONIC_FORMS_PASSCODE)
+    obj._raw_passcode = ELECTRONIC_FORMS_PASSCODE
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def electronic_forms_ownerless_form(db, tenant_a):
+    """Published tenant_a anonymous ElectronicForm with owner=None (C1 regression fixture)."""
+    from django.utils import timezone
+
+    from apps.documents.models.ElectronicForms.ElectronicForms import ElectronicForm
+
+    obj = ElectronicForm(
+        tenant=tenant_a,
+        title="Ownerless Public Intake",
+        slug="ownerless-public-intake",
+        description="Anonymous form without an owner for C1 artifact generation guard tests.",
+        category="intake",
+        status="published",
+        version_number=1,
+        published_at=timezone.now(),
+        schema_json=[
+            {"key": "subject", "label": "Subject", "type": "short_text", "page": 1, "order": 10, "required": True},
+        ],
+        allow_web_intake=True,
+        allow_anonymous_public=True,
+        owner=None,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def electronic_forms_other_tenant_form(db, tenant_b, admin_b):
+    """Published tenant_b ElectronicForm for cross-tenant IDOR tests."""
+    from django.utils import timezone
+
+    from apps.documents.models.ElectronicForms.ElectronicForms import ElectronicForm
+
+    obj = ElectronicForm(
+        tenant=tenant_b,
+        title="Globex Vendor Intake",
+        slug="globex-vendor-intake",
+        description="Isolated Tenant B form for cross-tenant IDOR testing.",
+        category="vendor",
+        status="published",
+        version_number=1,
+        published_at=timezone.now(),
+        schema_json=[
+            {"key": "vendor_name", "label": "Vendor Name", "type": "short_text", "page": 1, "order": 10, "required": True},
+        ],
+        allow_web_intake=True,
+        allow_anonymous_public=True,
+        owner=admin_b,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def electronic_forms_workflow_step(db, tenant_a, admin_user, electronic_forms_vendor_form):
+    """Active tenant_a approval FormWorkflowStep (order 10, SLA 24h) on electronic_forms_vendor_form."""
+    from apps.documents.models.ElectronicForms.FormWorkflowSteps import FormWorkflowStep
+
+    obj = FormWorkflowStep(
+        tenant=tenant_a,
+        form=electronic_forms_vendor_form,
+        step_order=10,
+        name="Procurement Review",
+        description="Primary procurement gate for vendor onboarding submissions.",
+        step_type="approval",
+        assignment_mode="specific_user",
+        assignee_user=admin_user,
+        on_approve_action="complete",
+        on_reject_action="reject_final",
+        sla_hours=24,
+        is_required=True,
+        is_active=True,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def electronic_forms_doc_rule(db, tenant_a, electronic_forms_vendor_form):
+    """Active tenant_a manual HTML create_draft FormDocumentRule on electronic_forms_vendor_form."""
+    from apps.documents.models.ElectronicForms.FormDocumentRules import FormDocumentRule
+
+    obj = FormDocumentRule(
+        tenant=tenant_a,
+        form=electronic_forms_vendor_form,
+        name="Vendor Summary Draft Rule",
+        is_active=True,
+        priority=100,
+        trigger_event="manual",
+        output_mode="create_draft",
+        output_format="html",
+        title_pattern="Vendor Summary - {{vendor_name}} ({{submission_number}})",
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def electronic_forms_submission(db, tenant_a, electronic_forms_vendor_form):
+    """Submitted tenant_a ElectronicFormSubmission with valid payload and completion_seconds=120."""
+    return _electronic_forms_build_submission(
+        tenant=tenant_a,
+        form_obj=electronic_forms_vendor_form,
+        status="submitted",
+        response_data={
+            "vendor_name": "Northwind Supplies",
+            "contact_email": "ops@northwind.example",
+            "estimated_spend": "1000.00",
+            "tax_exempt": False,
+        },
+        channel="web",
+        submitter_user=None,
+        submitter_name="Northwind Ops",
+        submitter_email="ops@northwind.example",
+        completion_seconds=120,
+    )
+
+
+@pytest.fixture
+def electronic_forms_draft_submission(db, tenant_a, electronic_forms_vendor_form):
+    """Draft tenant_a ElectronicFormSubmission returning (submission, raw_resume_token)."""
+    return _electronic_forms_build_submission(
+        tenant=tenant_a,
+        form_obj=electronic_forms_vendor_form,
+        status="draft",
+        response_data={
+            "vendor_name": "Draft Vendor Co",
+            "tax_exempt": False,
+        },
+        channel="web",
+        submitter_user=None,
+        submitter_name="Draft Submitter",
+        submitter_email="draft@vendor.example",
+        issue_resume=True,
+    )
+
+
+@pytest.fixture
+def electronic_forms_other_tenant_submission(db, tenant_b, admin_b, electronic_forms_other_tenant_form):
+    """Submitted tenant_b ElectronicFormSubmission for cross-tenant IDOR tests."""
+    return _electronic_forms_build_submission(
+        tenant=tenant_b,
+        form_obj=electronic_forms_other_tenant_form,
+        status="submitted",
+        response_data={"vendor_name": "Globex Secret Vendor"},
+        channel="web",
+        submitter_user=admin_b,
+        submitter_name="Globex Admin",
+        submitter_email="admin@globex.com",
+        completion_seconds=60,
+    )
