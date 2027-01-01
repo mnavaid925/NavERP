@@ -285,6 +285,8 @@ _SENSITIVE_AUDIT_FIELDS = frozenset({
     "technical_requirements",
     "pain_points",
     "success_metrics",
+    # Documents 13.15 ElectronicForm & ElectronicFormSubmission secrets/tokens.
+    "public_token", "passcode_hash", "passcode", "resume_token_hash", "resume_token",
     "disqualification_reason",
 })
 
