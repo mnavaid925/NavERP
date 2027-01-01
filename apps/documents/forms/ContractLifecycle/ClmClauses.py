@@ -121,7 +121,7 @@ class ClmClauseForm(TenantUniqueMixin, TenantModelForm):
             return []
         if not isinstance(data, list):
             raise forms.ValidationError("Applicable contract types must be a JSON list.")
-        invalid = [item for item in data if item not in VALID_CONTRACT_TYPES]
+        invalid = [item for item in data if not isinstance(item, str) or item not in VALID_CONTRACT_TYPES]
         if invalid:
             raise forms.ValidationError(f"Invalid contract types: {', '.join(map(str, invalid))}.")
         return data
