@@ -136,6 +136,9 @@ from apps.documents.urls.ArchivalPreservation import (
 from apps.documents.urls.ElectronicForms import (
     urlpatterns as electronic_forms_urls,
 )
+from apps.documents.urls.ContractLifecycle import (
+    urlpatterns as contract_lifecycle_urls,
+)
 
 app_name = "documents"
 
@@ -186,4 +189,5 @@ urlpatterns = (
     + mobile_document_access_urls
     + archival_preservation_urls
     + electronic_forms_urls
+    + contract_lifecycle_urls
 )
