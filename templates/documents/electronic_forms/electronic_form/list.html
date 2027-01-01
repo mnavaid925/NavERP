@@ -121,8 +121,8 @@
     <div class="card-header">
         <span class="font-semibold">Form Definitions ({{ total_count }})</span>
         <div class="flex gap-2">
-            <a href="{% url 'documents:form_document_rule_list' %}" class="btn btn-outline text-xs">Doc Rules</a>
-            <a href="{% url 'documents:form_workflow_step_list' %}" class="btn btn-outline text-xs">Workflow Steps</a>
+            <a href="{% url 'documents:form_document_rule_list' %}" class="btn btn-outline btn-sm">Doc Rules</a>
+            <a href="{% url 'documents:form_workflow_step_list' %}" class="btn btn-outline btn-sm">Workflow Steps</a>
         </div>
     </div>
     {% if forms_list %}
@@ -164,13 +164,13 @@
                     <td class="text-sm">{% if item.department %}{{ item.department.name }}{% else %}—{% endif %}</td>
                     <td>
                         <div class="table-actions">
-                            <a href="{% url 'documents:electronic_form_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
-                            <a href="{% url 'documents:electronic_form_builder' item.pk %}" class="btn btn-icon" title="Designer"><i data-lucide="layout-template"></i></a>
-                            <a href="{% url 'documents:electronic_form_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
+                            <a href="{% url 'documents:electronic_form_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
                             {% if user.is_superuser or user.is_tenant_admin %}
-                            <form method="post" action="{% url 'documents:electronic_form_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete form {{ item.number }} and its rules/submissions?');">
+                            <a href="{% url 'documents:electronic_form_builder' item.pk %}" class="btn btn-icon" title="Designer" aria-label="Open designer for {{ item.number }}"><i data-lucide="layout-template"></i></a>
+                            <a href="{% url 'documents:electronic_form_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            <form method="post" action="{% url 'documents:electronic_form_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete form {{ item.number|escapejs }} and its rules/submissions?');">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
                             </form>
                             {% endif %}
                         </div>
@@ -182,15 +182,13 @@
     </div>
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="pagination">
-        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-        <div class="flex gap-2">
-            {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&category={{ category|urlencode }}&department={{ department|urlencode }}" class="btn btn-outline">Prev</a>
-            {% endif %}
-            {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&category={{ category|urlencode }}&department={{ department|urlencode }}" class="btn btn-outline">Next</a>
-            {% endif %}
-        </div>
+        <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&category={{ category|urlencode }}&department={{ department|urlencode }}">Prev</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&status={{ status|urlencode }}&category={{ category|urlencode }}&department={{ department|urlencode }}">Next</a>
+        {% endif %}
     </div>
     {% endif %}
     {% else %}
