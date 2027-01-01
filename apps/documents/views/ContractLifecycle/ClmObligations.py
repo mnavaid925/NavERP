@@ -1,7 +1,8 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.http import HttpResponseForbidden
 from django.urls import reverse
 
 from apps.documents.forms.ContractLifecycle.ClmObligations import (
@@ -13,6 +14,7 @@ from apps.documents.models.ContractLifecycle.ClmObligations import ClmObligation
 from apps.documents.services.audit import log_document_event
 from apps.documents.services.contract_lifecycle import (
     ALLOWED_OBLIGATION_TRANSITIONS,
+    IMMUTABLE_CONTRACT_STAGES,
     contract_deletion_block_reason,
     recompute_contract_risk,
 )
@@ -58,12 +60,16 @@ def clm_obligation_list(request):
 
     qs = base_qs.select_related(
         "contract",
-        "clause",
-        "owner",
-        "owner_role",
-        "org_unit",
         "currency",
-    ).defer("description", "evidence_notes", "notes")
+    ).defer("description", "evidence_notes", "notes").annotate(
+        _risk_rank=Case(
+            When(risk_level="critical", then=Value(3)),
+            When(risk_level="high", then=Value(2)),
+            When(risk_level="medium", then=Value(1)),
+            default=Value(0),
+            output_field=IntegerField(),
+        )
+    ).order_by("due_date", "-_risk_rank", "-id")
 
     if q:
         qs = qs.filter(
@@ -131,7 +137,8 @@ def clm_obligation_list(request):
     )
 
     contracts_qs = ClmContract.objects.filter(tenant=tenant).only("id", "number", "title").order_by("number")
-    total_count = qs.count()
+    has_filters = any((q, contract_id is not None, obligation_type, responsible_party, frequency, risk_level, status, due_window))
+    total_count = qs.count() if has_filters else stats["total"]
     page_obj = paginate_queryset(qs, request, per_page=15, total_count=total_count)
 
     return render(
@@ -163,6 +170,8 @@ def clm_obligation_list(request):
 
 @login_required
 def clm_obligation_create(request):
+    if request.tenant is None:
+        return HttpResponseForbidden("Select a tenant workspace before creating obligations.")
     _, prefill_contract_id = parse_int_param(request.GET.get("contract"))
     initial = {}
     if prefill_contract_id is not None:
@@ -224,6 +233,8 @@ def clm_obligation_detail(request, pk):
             "task",
         ),
     )
+    is_admin = _is_clm_admin(request.user)
+    closed_statuses = ("completed", "waived", "superseded")
     return render(
         request,
         "documents/contract_lifecycle/clm_obligation/detail.html",
@@ -232,15 +243,23 @@ def clm_obligation_detail(request, pk):
             "transition_form": ClmObligationTransitionForm(),
             "allowed_statuses": ALLOWED_OBLIGATION_TRANSITIONS.get(obj.status, ()),
             "status_choices": ClmObligation.STATUS_CHOICES,
-            "can_delete": _is_clm_admin(request.user),
-            "is_clm_admin": _is_clm_admin(request.user),
+            "can_edit": obj.status not in closed_statuses,
+            "can_delete": is_admin and obj.contract.lifecycle_stage not in IMMUTABLE_CONTRACT_STAGES,
+            "is_clm_admin": is_admin,
         },
     )
 
 
 @login_required
 def clm_obligation_edit(request, pk):
+    closed_statuses = ("completed", "waived", "superseded")
     obj = documents_object(request, ClmObligation, pk, select_related=("contract",))
+    if obj.status in closed_statuses:
+        messages.error(
+            request,
+            f"Obligation {obj.number} is closed ({obj.get_status_display()}) and cannot be edited.",
+        )
+        return redirect("documents:clm_obligation_detail", pk=obj.pk)
     old_contract_id = obj.contract_id
     if request.method == "POST":
         form = ClmObligationForm(request.POST, instance=obj, tenant=request.tenant)
@@ -263,6 +282,12 @@ def clm_obligation_edit(request, pk):
                     pk,
                     queryset=ClmObligation.objects.select_for_update().filter(contract_id=old_contract_id),
                 )
+                if locked_obj.status in closed_statuses:
+                    messages.error(
+                        request,
+                        f"Obligation {locked_obj.number} is closed ({locked_obj.get_status_display()}) and cannot be edited.",
+                    )
+                    return redirect("documents:clm_obligation_detail", pk=locked_obj.pk)
                 allowed_fields = list(form.fields.keys())
                 for field_name in allowed_fields:
                     setattr(locked_obj, field_name, form.cleaned_data[field_name])
