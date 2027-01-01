@@ -124,15 +124,26 @@ class ClmNegotiationRoundForm(TenantUniqueMixin, TenantModelForm):
         cleaned = super().clean()
         reject_foreign(self, cleaned, self.FK_FIELDS)
         contract = cleaned.get("contract")
-        if contract is not None and contract.document_id:
+        doc_linked_fks = ("base_version", "revised_version", "share", "approval_workflow", "review_comment")
+        if contract is not None:
             doc_id = contract.document_id
-            for fk_name in ("base_version", "revised_version", "share", "approval_workflow", "review_comment"):
+            for fk_name in doc_linked_fks:
                 fk_obj = cleaned.get(fk_name)
-                if fk_obj is not None and getattr(fk_obj, "document_id", None) != doc_id:
-                    self.add_error(
-                        fk_name,
-                        f"Linked {fk_name.replace('_', ' ')} must belong to the contract's DMS document.",
-                    )
+                if fk_obj is not None:
+                    if not doc_id:
+                        self.add_error(
+                            fk_name,
+                            f"Link a DMS document to the contract before attaching a {fk_name.replace('_', ' ')}.",
+                        )
+                    elif getattr(fk_obj, "document_id", None) != doc_id:
+                        self.add_error(
+                            fk_name,
+                            f"Linked {fk_name.replace('_', ' ')} must belong to the contract's DMS document.",
+                        )
+        base_ver = cleaned.get("base_version")
+        rev_ver = cleaned.get("revised_version")
+        if base_ver is not None and rev_ver is not None and base_ver.document_id != rev_ver.document_id:
+            self.add_error("revised_version", "Base version and revised version must belong to the same document.")
         return cleaned
 
 
