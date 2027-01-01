@@ -5,6 +5,7 @@ from apps.accounting.models import Currency
 from apps.accounts.models import Role, User
 from apps.core.models import OrgUnit
 from apps.documents.forms._common import TenantModelForm, TenantUniqueMixin, reject_foreign
+from apps.documents.forms.ContractLifecycle.ClmContracts import _set_capped_choices
 from apps.documents.models.CollaborationSharing.DocumentTasks import DocumentTask
 from apps.documents.models.ContractLifecycle.ClmClauses import ClmClause
 from apps.documents.models.ContractLifecycle.ClmContracts import ClmContract
@@ -72,18 +73,45 @@ class ClmObligationForm(TenantUniqueMixin, TenantModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         tenant = self.tenant
-        self.fields["contract"].queryset = ClmContract.objects.filter(tenant=tenant).order_by("number")
-        self.fields["clause"].queryset = ClmClause.objects.filter(tenant=tenant).order_by("category", "code")
-        self.fields["owner"].queryset = User.objects.filter(tenant=tenant, is_active=True).order_by("username")
-        self.fields["owner_role"].queryset = Role.objects.filter(tenant=tenant).order_by("name")
-        self.fields["org_unit"].queryset = OrgUnit.objects.filter(tenant=tenant).order_by("name")
-        self.fields["evidence_document"].queryset = Document.objects.filter(tenant=tenant).order_by("number")
-        self.fields["task"].queryset = DocumentTask.objects.filter(tenant=tenant).order_by("-created_at")
+        inst = self.instance if self.instance and self.instance.pk else None
+
+        contracts_qs = ClmContract.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "tenant_id"
+        ).order_by("number")
+        _set_capped_choices(self.fields["contract"], contracts_qs, current_id=inst.contract_id if inst else None)
+
+        clauses_qs = ClmClause.objects.filter(tenant=tenant).only(
+            "id", "number", "code", "title", "tenant_id"
+        ).order_by("category", "code")
+        _set_capped_choices(self.fields["clause"], clauses_qs, current_id=inst.clause_id if inst else None)
+
+        self.fields["owner"].queryset = User.objects.filter(tenant=tenant, is_active=True).only(
+            "id", "email", "tenant_id"
+        ).order_by("username")
+        self.fields["owner_role"].queryset = Role.objects.filter(tenant=tenant).only(
+            "id", "name", "tenant_id"
+        ).order_by("name")
+        self.fields["org_unit"].queryset = OrgUnit.objects.filter(tenant=tenant).only(
+            "id", "name", "tenant_id"
+        ).order_by("name")
+
+        docs_qs = Document.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "current_version_label", "tenant_id"
+        ).order_by("number")
+        _set_capped_choices(self.fields["evidence_document"], docs_qs, current_id=inst.evidence_document_id if inst else None)
+
+        tasks_qs = (
+            DocumentTask.objects.filter(tenant=tenant)
+            .select_related("document")
+            .only("id", "number", "title", "document_id", "document__title", "tenant_id")
+            .order_by("-created_at")
+        )
+        _set_capped_choices(self.fields["task"], tasks_qs, current_id=inst.task_id if inst else None)
 
         curr_filter = Q(is_active=True)
         if self.instance and self.instance.currency_id:
             curr_filter |= Q(pk=self.instance.currency_id)
-        self.fields["currency"].queryset = Currency.objects.filter(curr_filter).order_by("code")
+        self.fields["currency"].queryset = Currency.objects.filter(curr_filter).only("id", "code").order_by("code")
 
     def clean(self):
         cleaned = super().clean()
