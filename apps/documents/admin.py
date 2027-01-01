@@ -806,6 +806,12 @@ class ElectronicFormAdmin(admin.ModelAdmin):
             return "—"
         return f"{obj.public_token[:8]}…"
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer("description", "schema_json", "logic_rules_json", "theme_config_json", "passcode_hash", "public_token")
+        return qs
+
 
 @admin.register(ElectronicFormSubmission)
 class ElectronicFormSubmissionAdmin(admin.ModelAdmin):
@@ -830,6 +836,20 @@ class ElectronicFormSubmissionAdmin(admin.ModelAdmin):
         "updated_at",
     )
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer(
+                "schema_snapshot_json",
+                "response_data_json",
+                "computed_values_json",
+                "validation_errors_json",
+                "step_history_json",
+                "notes",
+                "resume_token_hash",
+            )
+        return qs
+
 
 @admin.register(FormDocumentRule)
 class FormDocumentRuleAdmin(admin.ModelAdmin):
@@ -839,6 +859,19 @@ class FormDocumentRuleAdmin(admin.ModelAdmin):
     search_fields = ("number", "name", "title_pattern")
     readonly_fields = ("number", "created_at", "updated_at")
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer(
+                "condition_json",
+                "field_mapping_json",
+                "conditional_sections_json",
+                "metadata_mapping_json",
+                "notes",
+                "template__content",
+            )
+        return qs
+
 
 @admin.register(FormWorkflowStep)
 class FormWorkflowStepAdmin(admin.ModelAdmin):
@@ -847,6 +880,12 @@ class FormWorkflowStepAdmin(admin.ModelAdmin):
     list_select_related = ("tenant", "form", "assignee_user", "assignee_role", "assignee_org_unit")
     search_fields = ("number", "name", "assignee_field_key")
     readonly_fields = ("number", "created_at", "updated_at")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith("_changelist"):
+            return qs.defer("description", "condition_json")
+        return qs
 
 
 
