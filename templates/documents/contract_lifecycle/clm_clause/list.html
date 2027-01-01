@@ -8,9 +8,9 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>Clause Library</span>
         </div>
         <h1 class="page-title">Contract Clause Library</h1>
@@ -165,7 +165,7 @@
                     <th>Status</th>
                     <th>Flags</th>
                     <th class="text-right">Uses</th>
-                    <th>Actions</th>
+                    <th class="th-actions">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -186,13 +186,13 @@
                         {% if item.is_mandatory %}<span class="badge badge-amber">Mandatory</span>{% endif %}
                         {% if item.is_pre_approved %}<span class="badge badge-green">Pre-Approved</span>{% endif %}
                         {% if item.is_locked %}<span class="badge badge-slate">Locked</span>{% endif %}
-                        {% if item.parent_clause %}<span class="badge badge-info">Variant</span>{% endif %}
+                        {% if item.parent_clause_id %}<span class="badge badge-info">Variant</span>{% endif %}
                     </td>
                     <td class="text-right font-mono text-xs">{{ item.usage_count }}</td>
                     <td>
                         <div class="table-actions">
                             <a href="{% url 'documents:clm_clause_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
-                            {% if not item.is_locked %}
+                            {% if not item.is_locked and item.status != "approved" %}
                             <a href="{% url 'documents:clm_clause_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
                             {% endif %}
                             {% if is_clm_admin and not item.is_locked %}
@@ -213,13 +213,13 @@
         {% if page_obj.has_previous %}
         <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if category %}&amp;category={{ category|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if jurisdiction %}&amp;jurisdiction={{ jurisdiction|urlencode }}{% endif %}{% if is_pre_approved %}&amp;is_pre_approved={{ is_pre_approved|urlencode }}{% endif %}{% if is_mandatory %}&amp;is_mandatory={{ is_mandatory|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Prev</span>
         {% endif %}
         <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
         {% if page_obj.has_next %}
         <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if category %}&amp;category={{ category|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if jurisdiction %}&amp;jurisdiction={{ jurisdiction|urlencode }}{% endif %}{% if is_pre_approved %}&amp;is_pre_approved={{ is_pre_approved|urlencode }}{% endif %}{% if is_mandatory %}&amp;is_mandatory={{ is_mandatory|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Next</span>
         {% endif %}
     </div>
     {% endif %}
