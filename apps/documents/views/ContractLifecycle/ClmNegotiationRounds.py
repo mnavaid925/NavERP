@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Avg, Count, Max, Q
+from django.http import HttpResponseForbidden
 from django.urls import reverse
 
 from apps.documents.forms.ContractLifecycle.ClmNegotiationRounds import (
@@ -13,7 +14,7 @@ from apps.documents.models.ContractLifecycle.ClmNegotiationRounds import ClmNego
 from apps.documents.services.audit import log_document_event
 from apps.documents.services.contract_lifecycle import (
     ALLOWED_ROUND_TRANSITIONS,
-    compute_redline_diff,
+    IMMUTABLE_CONTRACT_STAGES,
     contract_deletion_block_reason,
     evaluate_deviation_triggers,
     recompute_contract_risk,
@@ -57,9 +58,6 @@ def clm_negotiation_round_list(request):
     qs = base_qs.select_related(
         "contract",
         "clause",
-        "counterparty_party",
-        "submitted_by",
-        "share",
     ).defer(
         "baseline_text",
         "proposed_text",
@@ -113,7 +111,8 @@ def clm_negotiation_round_list(request):
     }
 
     contracts_qs = ClmContract.objects.filter(tenant=tenant).only("id", "number", "title").order_by("number")
-    total_count = qs.count()
+    has_filters = any((q, contract_id is not None, party_turn, playbook_position_used, deviation_risk, status))
+    total_count = qs.count() if has_filters else stats["total"]
     page_obj = paginate_queryset(qs, request, per_page=15, total_count=total_count)
 
     return render(
@@ -142,6 +141,8 @@ def clm_negotiation_round_list(request):
 
 @login_required
 def clm_negotiation_round_create(request):
+    if request.tenant is None:
+        return HttpResponseForbidden("Select a tenant workspace before logging negotiation rounds.")
     _, prefill_contract_id = parse_int_param(request.GET.get("contract"))
     initial = {}
     if prefill_contract_id is not None:
@@ -238,15 +239,30 @@ def clm_negotiation_round_detail(request, pk):
             "review_comment",
         ),
     )
-    baseline_src, proposed_src = obj._effective_texts()
-    diff_meta = compute_redline_diff(baseline_src, proposed_src)
+    diff_text = obj.diff_summary or ""
+    added_lines = 0
+    removed_lines = 0
+    for line in diff_text.splitlines():
+        if line.startswith("+") and not line.startswith("+++"):
+            added_lines += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed_lines += 1
+    diff_meta = {
+        "diff_text": diff_text,
+        "added_lines": added_lines,
+        "removed_lines": removed_lines,
+        "similarity_pct": None,
+        "truncated": False,
+    }
     deviation_check = None
     if obj.clause_id:
+        baseline_src, proposed_src = obj._effective_texts()
         deviation_check = evaluate_deviation_triggers(
             obj.clause,
             proposed_src or baseline_src,
             {"jurisdiction": obj.contract.jurisdiction},
         )
+    is_admin = _is_clm_admin(request.user)
     return render(
         request,
         "documents/contract_lifecycle/clm_negotiation_round/detail.html",
@@ -257,8 +273,9 @@ def clm_negotiation_round_detail(request, pk):
             "decision_form": ClmNegotiationDecisionForm(),
             "allowed_statuses": ALLOWED_ROUND_TRANSITIONS.get(obj.status, ()),
             "status_choices": ClmNegotiationRound.STATUS_CHOICES,
-            "can_delete": _is_clm_admin(request.user),
-            "is_clm_admin": _is_clm_admin(request.user),
+            "can_edit": not obj.is_closed,
+            "can_delete": is_admin and obj.contract.lifecycle_stage not in IMMUTABLE_CONTRACT_STAGES,
+            "is_clm_admin": is_admin,
         },
     )
 
@@ -266,6 +283,12 @@ def clm_negotiation_round_detail(request, pk):
 @login_required
 def clm_negotiation_round_edit(request, pk):
     obj = documents_object(request, ClmNegotiationRound, pk, select_related=("contract",))
+    if obj.is_closed:
+        messages.error(
+            request,
+            f"Negotiation round {obj.number} is closed ({obj.get_status_display()}) and cannot be edited.",
+        )
+        return redirect("documents:clm_negotiation_round_detail", pk=obj.pk)
     old_contract_id = obj.contract_id
     if request.method == "POST":
         form = ClmNegotiationRoundForm(request.POST, instance=obj, tenant=request.tenant)
@@ -288,6 +311,12 @@ def clm_negotiation_round_edit(request, pk):
                     pk,
                     queryset=ClmNegotiationRound.objects.select_for_update().filter(contract_id=old_contract_id),
                 )
+                if locked_obj.is_closed:
+                    messages.error(
+                        request,
+                        f"Negotiation round {locked_obj.number} is closed ({locked_obj.get_status_display()}) and cannot be edited.",
+                    )
+                    return redirect("documents:clm_negotiation_round_detail", pk=locked_obj.pk)
                 allowed_fields = list(form.fields.keys())
                 for field_name in allowed_fields:
                     setattr(locked_obj, field_name, form.cleaned_data[field_name])
