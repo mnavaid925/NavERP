@@ -1,0 +1,273 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ obj.number }} — {{ obj.title }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_clause_list' %}">Clause Library</a>
+            <span>/</span>
+            <span>{{ obj.number }}</span>
+        </div>
+        <h1 class="page-title flex items-center gap-3 flex-wrap">
+            <span>{{ obj.number }} — {{ obj.title }}</span>
+            <span class="badge {{ obj.status_badge }}">{{ obj.get_status_display }}</span>
+            <span class="badge {{ obj.risk_badge }}">{{ obj.get_risk_level_display }} Risk</span>
+            {% if obj.is_locked %}<span class="badge badge-slate">Locked</span>{% endif %}
+        </h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:clm_clause_list' %}" class="btn btn-outline">
+            <i data-lucide="arrow-left"></i>
+            <span>Back to List</span>
+        </a>
+        {% if can_edit %}
+        <a href="{% url 'documents:clm_clause_edit' obj.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 space-y-6">
+        <div class="card">
+            <div class="card-header">
+                <span class="font-semibold">Preferred Position</span>
+                <span class="font-mono text-xs text-muted">{{ obj.code }} · v{{ obj.version }}</span>
+            </div>
+            <div class="card-body">
+                <div class="whitespace-pre-wrap text-sm leading-relaxed">{{ obj.preferred_text }}</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="card">
+                <div class="card-header">
+                    <span class="font-semibold">Fallback Tier 1</span>
+                    <span class="badge badge-info">Pre-Approved</span>
+                </div>
+                <div class="card-body">
+                    {% if obj.fallback_tier_1_text %}
+                    <div class="whitespace-pre-wrap text-sm">{{ obj.fallback_tier_1_text }}</div>
+                    {% else %}
+                    <div class="text-sm text-muted">No Tier 1 fallback configured.</div>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <span class="font-semibold">Fallback Tier 2</span>
+                    <span class="badge badge-amber">Secondary</span>
+                </div>
+                <div class="card-body">
+                    {% if obj.fallback_tier_2_text %}
+                    <div class="whitespace-pre-wrap text-sm">{{ obj.fallback_tier_2_text }}</div>
+                    {% else %}
+                    <div class="text-sm text-muted">No Tier 2 fallback configured.</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span class="font-semibold">Walk-Away Position &amp; Negotiator Guidance</span>
+                <span class="badge badge-red">Guardrail</span>
+            </div>
+            <div class="card-body space-y-4">
+                <div>
+                    <div class="text-xs font-semibold uppercase tracking-wide text-muted mb-1">Walk-Away Position</div>
+                    {% if obj.walk_away_position %}
+                    <div class="whitespace-pre-wrap text-sm">{{ obj.walk_away_position }}</div>
+                    {% else %}
+                    <div class="text-sm text-muted">None specified.</div>
+                    {% endif %}
+                </div>
+                <div>
+                    <div class="text-xs font-semibold uppercase tracking-wide text-muted mb-1">Guidance Notes</div>
+                    {% if obj.guidance_notes %}
+                    <div class="whitespace-pre-wrap text-sm">{{ obj.guidance_notes }}</div>
+                    {% else %}
+                    <div class="text-sm text-muted">None specified.</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span class="font-semibold">Playbook Deviation Triggers</span>
+                {% if deviation_preview.triggered %}
+                <span class="badge badge-amber">{{ deviation_preview.flags|length }} Flag(s)</span>
+                {% else %}
+                <span class="badge badge-green">Preferred Text Clean</span>
+                {% endif %}
+            </div>
+            <div class="card-body space-y-3">
+                {% if obj.deviation_triggers %}
+                <pre class="rounded bg-slate-50 dark:bg-slate-900 p-3 text-xs font-mono overflow-x-auto">{{ obj.deviation_triggers }}</pre>
+                {% else %}
+                <div class="text-sm text-muted">No deterministic deviation triggers configured.</div>
+                {% endif %}
+                {% if deviation_preview.flags %}
+                <ul class="space-y-1 text-sm">
+                    {% for flag in deviation_preview.flags %}
+                    <li class="flex items-start gap-2">
+                        <span class="badge badge-amber">{{ flag.kind }}</span>
+                        <span>{{ flag.detail }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span class="font-semibold">Localized Variants ({{ child_variants|length }})</span>
+            </div>
+            {% if child_variants %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Number</th>
+                            <th>Code</th>
+                            <th>Jurisdiction</th>
+                            <th>Status</th>
+                            <th>Owner</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for v in child_variants %}
+                        <tr>
+                            <td class="font-mono text-xs"><a href="{% url 'documents:clm_clause_detail' v.pk %}" class="text-brand hover:underline">{{ v.number }}</a></td>
+                            <td class="font-mono text-xs">{{ v.code }}</td>
+                            <td>{% if v.jurisdiction %}{{ v.jurisdiction }}{% else %}—{% endif %}</td>
+                            <td><span class="badge {{ v.status_badge }}">{{ v.get_status_display }}</span></td>
+                            <td>{% if v.owner %}{{ v.owner.get_full_name|default:v.owner.username }}{% else %}—{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="card-body text-sm text-muted">No localized child variants.</div>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span class="font-semibold">Recent Negotiation Rounds ({{ recent_rounds|length }})</span>
+            </div>
+            {% if recent_rounds %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Round</th>
+                            <th>Contract</th>
+                            <th>Position</th>
+                            <th>Risk</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in recent_rounds %}
+                        <tr>
+                            <td class="font-mono text-xs"><a href="{% url 'documents:clm_negotiation_round_detail' r.pk %}" class="text-brand hover:underline">{{ r.number }}</a></td>
+                            <td class="text-sm"><a href="{% url 'documents:clm_contract_detail' r.contract.pk %}" class="text-brand hover:underline">{{ r.contract.number }}</a> — {{ r.contract.title }}</td>
+                            <td><span class="badge {{ r.position_badge }}">{{ r.get_playbook_position_used_display }}</span></td>
+                            <td><span class="badge {{ r.risk_badge }}">{{ r.get_deviation_risk_display }}</span></td>
+                            <td><span class="badge {{ r.status_badge }}">{{ r.get_status_display }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="card-body text-sm text-muted">No negotiation rounds reference this clause yet.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Actions &amp; Governance</span></div>
+            <div class="card-body space-y-2">
+                {% if is_clm_admin %}
+                    {% if "pending_approval" in allowed_transitions %}
+                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="submit">
+                        <button type="submit" class="btn btn-outline w-full">Submit for Approval</button>
+                    </form>
+                    {% endif %}
+                    {% if "approved" in allowed_transitions %}
+                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="approve">
+                        <button type="submit" class="btn btn-primary w-full">Approve Clause</button>
+                    </form>
+                    {% endif %}
+                    {% if "deprecated" in allowed_transitions %}
+                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="deprecate">
+                        <button type="submit" class="btn btn-outline w-full">Deprecate Clause</button>
+                    </form>
+                    {% endif %}
+                    {% if "draft" in allowed_transitions %}
+                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="reopen">
+                        <button type="submit" class="btn btn-outline w-full">Reopen as Draft</button>
+                    </form>
+                    {% endif %}
+                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="{% if obj.is_locked %}unlock{% else %}lock{% endif %}">
+                        <button type="submit" class="btn btn-outline w-full">{% if obj.is_locked %}Unlock Clause{% else %}Lock Clause{% endif %}</button>
+                    </form>
+                {% endif %}
+                {% if can_delete %}
+                <form method="post" action="{% url 'documents:clm_clause_delete' obj.pk %}" onsubmit="return confirm('Delete clause {{ obj.number|escapejs }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger w-full">Delete Clause</button>
+                </form>
+                {% endif %}
+                <a href="{% url 'documents:clm_clause_list' %}" class="btn btn-outline w-full">Back to List</a>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Metadata</span></div>
+            <div class="card-body space-y-2 text-sm">
+                <div class="flex justify-between gap-2"><span class="text-muted">Category</span><span>{{ obj.get_category_display }}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Jurisdiction</span><span>{% if obj.jurisdiction %}{{ obj.jurisdiction }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Governing Law</span><span>{% if obj.governing_law %}{{ obj.governing_law }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Version</span><span class="font-mono">v{{ obj.version }}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Pre-Approved</span><span>{% if obj.is_pre_approved %}Yes{% else %}No{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Mandatory</span><span>{% if obj.is_mandatory %}Yes{% else %}No{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Usage Count</span><span class="font-mono">{{ obj.usage_count }}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Effective From</span><span>{% if obj.effective_from %}{{ obj.effective_from }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Superseded At</span><span>{% if obj.superseded_at %}{{ obj.superseded_at|date:"Y-m-d H:i" }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Parent Clause</span><span>{% if obj.parent_clause %}<a href="{% url 'documents:clm_clause_detail' obj.parent_clause.pk %}" class="text-brand hover:underline">{{ obj.parent_clause.code }}</a>{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Template Section</span><span>{% if obj.template_section %}{{ obj.template_section.title }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Escalation Role</span><span>{% if obj.escalation_role %}{{ obj.escalation_role.name }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Owner</span><span>{% if obj.owner %}{{ obj.owner.get_full_name|default:obj.owner.username }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Approved By</span><span>{% if obj.approved_by %}{{ obj.approved_by.get_full_name|default:obj.approved_by.username }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Contract Types</span><span class="font-mono text-xs">{% if obj.applicable_contract_types %}{{ obj.applicable_contract_types|join:", " }}{% else %}All{% endif %}</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
