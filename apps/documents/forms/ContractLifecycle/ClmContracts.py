@@ -118,6 +118,7 @@ class ClmContractForm(TenantUniqueMixin, TenantModelForm):
             "effective_date": forms.DateInput(attrs={"class": "form-input w-full", "type": "date"}),
             "expiration_date": forms.DateInput(attrs={"class": "form-input w-full", "type": "date"}),
             "term_type": forms.Select(attrs={"class": "form-select w-full"}),
+            "auto_renew": forms.CheckboxInput(attrs={"class": "form-check"}),
             "renewal_term_months": forms.NumberInput(attrs={"class": "form-input w-full", "min": "1"}),
             "renewal_notice_days": forms.NumberInput(attrs={"class": "form-input w-full", "min": "0"}),
             "assembly_notes": forms.Textarea(attrs={"class": "form-textarea w-full", "rows": 3}),
@@ -287,7 +288,7 @@ class ClmContractAssembleForm(forms.Form):
     clauses = forms.ModelMultipleChoiceField(
         queryset=ClmClause.objects.none(),
         required=False,
-        widget=forms.CheckboxSelectMultiple(),
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check"}),
     )
     clause_tier = forms.ChoiceField(
         choices=CLAUSE_TIER_CHOICES,
