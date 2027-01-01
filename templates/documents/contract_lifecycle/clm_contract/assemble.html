@@ -67,7 +67,7 @@
                     {% if approved_clauses %}
                     <div class="max-h-72 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded p-3 space-y-2">
                         {% for checkbox in form.clauses %}
-                        <label class="flex items-start gap-2 text-sm cursor-pointer">
+                        <label for="{{ checkbox.id_for_label }}" class="flex items-start gap-2 text-sm cursor-pointer">
                             {{ checkbox.tag }}
                             <span>{{ checkbox.choice_label }}</span>
                         </label>
