@@ -24,6 +24,7 @@ from apps.documents.models.ContractLifecycle.ClmContracts import ClmContract
 from apps.documents.models.ContractLifecycle.ClmNegotiationRounds import ClmNegotiationRound
 from apps.documents.models.ContractLifecycle.ClmObligations import ClmObligation
 from apps.documents.models.DocumentAuthoring.DocumentDrafts import DocumentDraft
+from apps.documents.models.DocumentAuthoring.DocumentTemplates import DocumentTemplate
 from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentLegalHold
 from apps.documents.models.RecordsManagement.RecordDeclarations import RecordDeclaration
 from apps.documents.models.VersionControl.Documents import Document
@@ -101,6 +102,7 @@ def clm_contract_list(request):
         version_match = DocumentVersion.objects.filter(
             tenant=tenant,
             document_id=OuterRef("document_id"),
+            is_official=True,
             extracted_text__icontains=q,
         )
         qs = qs.annotate(_has_ver_match=Exists(version_match)).filter(
@@ -110,7 +112,8 @@ def clm_contract_list(request):
             | Q(governing_law__icontains=q)
             | Q(jurisdiction__icontains=q)
             | Q(source_ref_number__icontains=q)
-            | Q(_has_ver_match=True)
+            | (Q(document_id__isnull=False) & Q(_has_ver_match=True))
+            | (Q(active_version_id__isnull=False) & Q(active_version__extracted_text__icontains=q))
         )
     if contract_type in valid_types:
         qs = qs.filter(contract_type=contract_type)
@@ -491,8 +494,36 @@ def clm_contract_assemble(request, pk):
         form = ClmContractAssembleForm(request.POST, tenant=request.tenant)
         mode = (request.POST.get("mode") or "assemble").strip().lower()
         if form.is_valid():
-            template = form.cleaned_data.get("template")
-            selected_clauses = list(form.cleaned_data.get("clauses") or [])
+            raw_template = form.cleaned_data.get("template")
+            template = (
+                DocumentTemplate.objects.filter(tenant=request.tenant, pk=raw_template.pk)
+                .only("id", "number", "name", "version", "content", "tenant_id")
+                .first()
+                if raw_template is not None
+                else None
+            )
+            raw_clause_ids = [c.pk for c in (form.cleaned_data.get("clauses") or [])]
+            if raw_clause_ids:
+                clause_map = {
+                    c.pk: c
+                    for c in ClmClause.objects.filter(
+                        tenant=request.tenant, status="approved", pk__in=raw_clause_ids
+                    ).only(
+                        "id",
+                        "number",
+                        "code",
+                        "title",
+                        "version",
+                        "preferred_text",
+                        "fallback_tier_1_text",
+                        "fallback_tier_2_text",
+                        "walk_away_position",
+                        "tenant_id",
+                    )
+                }
+                selected_clauses = [clause_map[cid] for cid in raw_clause_ids if cid in clause_map]
+            else:
+                selected_clauses = []
             tier = form.cleaned_data.get("clause_tier") or "preferred"
             tokens = form.cleaned_data.get("tokens_json") or {}
             output_target = form.cleaned_data.get("output_target") or "draft"
