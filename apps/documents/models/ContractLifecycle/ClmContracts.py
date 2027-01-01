@@ -179,8 +179,12 @@ class ClmContract(TenantNumbered):
     expiration_date = models.DateField(null=True, blank=True)
     term_type = models.CharField(max_length=16, choices=TERM_TYPE_CHOICES, default="fixed")
     auto_renew = models.BooleanField(default=False)
-    renewal_term_months = models.PositiveIntegerField(null=True, blank=True)
-    renewal_notice_days = models.PositiveIntegerField(default=30)
+    renewal_term_months = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1)]
+    )
+    renewal_notice_days = models.PositiveIntegerField(
+        default=30, validators=[MaxValueValidator(36500)]
+    )
     notice_deadline = models.DateField(null=True, blank=True, editable=False)
 
     risk_score = models.PositiveSmallIntegerField(default=0, editable=False, validators=[MaxValueValidator(100)])
@@ -324,6 +328,10 @@ class ClmContract(TenantNumbered):
             models.Index(fields=["tenant", "owner"], name="doc_dclm_tnt_own_idx"),
             models.Index(fields=["tenant", "risk_tier"], name="doc_dclm_tnt_rsk_idx"),
             models.Index(fields=["tenant", "-updated_at"], name="doc_dclm_tnt_upd_idx"),
+            models.Index(fields=["tenant", "-sent_for_signature_at"], name="doc_dclm_tnt_snt_idx"),
+            models.Index(fields=["tenant", "lifecycle_stage", "expiration_date"], name="doc_dclm_tnt_stg_exp_idx"),
+            models.Index(fields=["tenant", "source_module"], name="doc_dclm_tnt_src_idx"),
+            models.Index(fields=["tenant", "execution_method"], name="doc_dclm_tnt_mtd_idx"),
         ]
 
     def __str__(self):
@@ -388,6 +396,12 @@ class ClmContract(TenantNumbered):
                 errors["active_version"] = "Select a linked Document before setting an active version."
             elif self.active_version.document_id != self.document_id:
                 errors["active_version"] = "Active version must belong to the linked Document."
+
+        if self.approval_workflow_id:
+            if not self.document_id:
+                errors["approval_workflow"] = "Select a linked Document before setting an approval workflow."
+            elif self.approval_workflow.document_id != self.document_id:
+                errors["approval_workflow"] = "Approval workflow must belong to the linked Document."
 
         if self.esign_connector_id and self.esign_connector.connector_family != "esignature":
             errors["esign_connector"] = "Selected connector must belong to the eSignature family."
