@@ -32,9 +32,13 @@ def form_document_rule_list(request):
         FormDocumentRule.objects.select_related(
             "form",
             "template",
-            "target_folder",
-            "retention_schedule",
-            "process_definition",
+        ).defer(
+            "condition_json",
+            "field_mapping_json",
+            "conditional_sections_json",
+            "metadata_mapping_json",
+            "notes",
+            "template__content",
         ),
         request,
     )
@@ -158,6 +162,8 @@ def form_document_rule_detail(request, pk):
     )
     sample_submissions = list(
         ElectronicFormSubmission.objects.filter(tenant=request.tenant, form=obj.form)
+        .select_related("submitter_user")
+        .only("id", "number", "submitter_name", "submitter_email", "submitter_user__username", "submitter_user__first_name", "submitter_user__last_name", "created_at")
         .order_by("-created_at", "-id")[:10]
     )
     return render(
@@ -255,6 +261,8 @@ def form_document_rule_test_merge(request, pk):
     merge_preview = assemble_document_content(obj, submission)
     sample_submissions = list(
         ElectronicFormSubmission.objects.filter(tenant=request.tenant, form=obj.form)
+        .select_related("submitter_user")
+        .only("id", "number", "submitter_name", "submitter_email", "submitter_user__username", "submitter_user__first_name", "submitter_user__last_name", "created_at")
         .order_by("-created_at", "-id")[:10]
     )
     return render(
