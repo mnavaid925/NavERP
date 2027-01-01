@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CLM Clause Library — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
+            <span>/</span>
+            <span>Clause Library</span>
+        </div>
+        <h1 class="page-title">Contract Clause Library</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:clm_contract_list' %}" class="btn btn-outline">
+            <i data-lucide="file-signature"></i>
+            <span>Contracts</span>
+        </a>
+        <a href="{% url 'documents:clm_negotiation_round_list' %}" class="btn btn-outline">
+            <i data-lucide="git-compare"></i>
+            <span>Redlines</span>
+        </a>
+        <a href="{% url 'documents:clm_execution_queue' %}" class="btn btn-outline">
+            <i data-lucide="pen-tool"></i>
+            <span>Execution Queue</span>
+        </a>
+        <a href="{% url 'documents:clm_dashboard' %}" class="btn btn-outline">
+            <i data-lucide="bar-chart-3"></i>
+            <span>CLM Analytics</span>
+        </a>
+        <a href="{% url 'documents:clm_clause_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Clause</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Note:</strong> Clause assembly uses deterministic <code>{{token}}</code> placeholder substitution and rule-based playbook checks (forbidden terms, required jurisdictions, and numeric thresholds). Generative LLM drafting is not active in this build.
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="book-open"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.total|default:0 }}</div>
+            <div class="stat-label">Total Clauses</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.approved|default:0 }}</div>
+            <div class="stat-label">Approved</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="layers"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.with_fallbacks|default:0 }}</div>
+            <div class="stat-label">With Fallbacks</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="shield-alert"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.mandatory|default:0 }}</div>
+            <div class="stat-label">Mandatory</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon slate"><i data-lucide="lock"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.locked|default:0 }}</div>
+            <div class="stat-label">Locked</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="Code, title, DCLS-, jurisdiction..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_category">Category</label>
+                <select id="id_category" name="category" class="form-select w-full">
+                    <option value="">All Categories</option>
+                    {% for val, label in category_choices %}
+                    <option value="{{ val }}" {% if category == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_risk_level">Risk Level</label>
+                <select id="id_risk_level" name="risk_level" class="form-select w-full">
+                    <option value="">All Risk Levels</option>
+                    {% for val, label in risk_level_choices %}
+                    <option value="{{ val }}" {% if risk_level == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_jurisdiction">Jurisdiction</label>
+                <select id="id_jurisdiction" name="jurisdiction" class="form-select w-full">
+                    <option value="">All Jurisdictions</option>
+                    {% for jur in jurisdictions %}
+                    <option value="{{ jur }}" {% if jurisdiction|lower == jur|lower %}selected{% endif %}>{{ jur }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_is_pre_approved">Pre-Approved</label>
+                <select id="id_is_pre_approved" name="is_pre_approved" class="form-select w-full">
+                    <option value="">Any</option>
+                    <option value="true" {% if is_pre_approved == "true" %}selected{% endif %}>Yes</option>
+                    <option value="false" {% if is_pre_approved == "false" %}selected{% endif %}>No</option>
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_is_mandatory">Mandatory</label>
+                <select id="id_is_mandatory" name="is_mandatory" class="form-select w-full">
+                    <option value="">Any</option>
+                    <option value="true" {% if is_mandatory == "true" %}selected{% endif %}>Yes</option>
+                    <option value="false" {% if is_mandatory == "false" %}selected{% endif %}>No</option>
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:clm_clause_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <span class="font-semibold">Clauses ({{ total_count }})</span>
+    </div>
+    {% if clauses %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Clause</th>
+                    <th>Category</th>
+                    <th>Jurisdiction</th>
+                    <th>Risk</th>
+                    <th>Status</th>
+                    <th>Flags</th>
+                    <th class="text-right">Uses</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in clauses %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        <a href="{% url 'documents:clm_clause_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a>
+                    </td>
+                    <td>
+                        <div class="font-medium">{{ item.title }}</div>
+                        <div class="text-xs text-muted font-mono">{{ item.code }} · v{{ item.version }}</div>
+                    </td>
+                    <td><span class="badge badge-slate">{{ item.get_category_display }}</span></td>
+                    <td class="text-sm">{% if item.jurisdiction %}{{ item.jurisdiction }}{% else %}—{% endif %}</td>
+                    <td><span class="badge {{ item.risk_badge }}">{{ item.get_risk_level_display }}</span></td>
+                    <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                    <td class="text-xs whitespace-nowrap">
+                        {% if item.is_mandatory %}<span class="badge badge-amber">Mandatory</span>{% endif %}
+                        {% if item.is_pre_approved %}<span class="badge badge-green">Pre-Approved</span>{% endif %}
+                        {% if item.is_locked %}<span class="badge badge-slate">Locked</span>{% endif %}
+                        {% if item.parent_clause %}<span class="badge badge-info">Variant</span>{% endif %}
+                    </td>
+                    <td class="text-right font-mono text-xs">{{ item.usage_count }}</td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:clm_clause_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
+                            {% if not item.is_locked %}
+                            <a href="{% url 'documents:clm_clause_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            {% endif %}
+                            {% if is_clm_admin and not item.is_locked %}
+                            <form method="post" action="{% url 'documents:clm_clause_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete clause {{ item.number|escapejs }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if category %}&amp;category={{ category|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if jurisdiction %}&amp;jurisdiction={{ jurisdiction|urlencode }}{% endif %}{% if is_pre_approved %}&amp;is_pre_approved={{ is_pre_approved|urlencode }}{% endif %}{% if is_mandatory %}&amp;is_mandatory={{ is_mandatory|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        {% endif %}
+        <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if category %}&amp;category={{ category|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if jurisdiction %}&amp;jurisdiction={{ jurisdiction|urlencode }}{% endif %}{% if is_pre_approved %}&amp;is_pre_approved={{ is_pre_approved|urlencode }}{% endif %}{% if is_mandatory %}&amp;is_mandatory={{ is_mandatory|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="book-open"></i>
+        <p>No clauses match your filters.</p>
+        <a href="{% url 'documents:clm_clause_create' %}" class="btn btn-primary mt-2">Create First Clause</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
