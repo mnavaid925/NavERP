@@ -94,7 +94,7 @@
                     <input type="hidden" name="direction" value="down">
                     <button type="submit" class="btn btn-outline w-full">Move Down</button>
                 </form>
-                <form method="post" action="{% url 'documents:form_workflow_step_delete' obj.pk %}" onsubmit="return confirm('Delete step {{ obj.number }}?');">
+                <form method="post" action="{% url 'documents:form_workflow_step_delete' obj.pk %}" onsubmit="return confirm('Delete step {{ obj.number|escapejs }}?');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-danger w-full">Delete Step</button>
                 </form>
