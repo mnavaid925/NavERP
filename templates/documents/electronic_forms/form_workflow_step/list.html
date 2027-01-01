@@ -133,26 +133,26 @@
                     <td>{% if item.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %}</td>
                     <td>
                         <div class="table-actions">
-                            <a href="{% url 'documents:form_workflow_step_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:form_workflow_step_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
                             {% if user.is_superuser or user.is_tenant_admin %}
                             <form method="post" action="{% url 'documents:form_workflow_step_reorder' %}" class="inline">
                                 {% csrf_token %}
                                 <input type="hidden" name="step_id" value="{{ item.pk }}">
                                 <input type="hidden" name="direction" value="up">
                                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                                <button type="submit" class="btn btn-icon" title="Move Up"><i data-lucide="arrow-up"></i></button>
+                                <button type="submit" class="btn btn-icon" title="Move Up" aria-label="Move {{ item.number }} up"><i data-lucide="arrow-up"></i></button>
                             </form>
                             <form method="post" action="{% url 'documents:form_workflow_step_reorder' %}" class="inline">
                                 {% csrf_token %}
                                 <input type="hidden" name="step_id" value="{{ item.pk }}">
                                 <input type="hidden" name="direction" value="down">
                                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                                <button type="submit" class="btn btn-icon" title="Move Down"><i data-lucide="arrow-down"></i></button>
+                                <button type="submit" class="btn btn-icon" title="Move Down" aria-label="Move {{ item.number }} down"><i data-lucide="arrow-down"></i></button>
                             </form>
-                            <a href="{% url 'documents:form_workflow_step_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
-                            <form method="post" action="{% url 'documents:form_workflow_step_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete step {{ item.number }}?');">
+                            <a href="{% url 'documents:form_workflow_step_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            <form method="post" action="{% url 'documents:form_workflow_step_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete step {{ item.number|escapejs }}?');">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
                             </form>
                             {% endif %}
                         </div>
@@ -164,15 +164,13 @@
     </div>
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="pagination">
-        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-        <div class="flex gap-2">
-            {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&step_type={{ step_type|urlencode }}&assignment_mode={{ assignment_mode|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Prev</a>
-            {% endif %}
-            {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&step_type={{ step_type|urlencode }}&assignment_mode={{ assignment_mode|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Next</a>
-            {% endif %}
-        </div>
+        <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&step_type={{ step_type|urlencode }}&assignment_mode={{ assignment_mode|urlencode }}&is_active={{ is_active|urlencode }}">Prev</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&step_type={{ step_type|urlencode }}&assignment_mode={{ assignment_mode|urlencode }}&is_active={{ is_active|urlencode }}">Next</a>
+        {% endif %}
     </div>
     {% endif %}
     {% else %}
