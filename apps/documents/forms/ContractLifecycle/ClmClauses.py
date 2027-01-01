@@ -65,6 +65,8 @@ class ClmClauseForm(TenantUniqueMixin, TenantModelForm):
                 }
             ),
             "version": forms.TextInput(attrs={"class": "form-input w-full font-mono"}),
+            "is_pre_approved": forms.CheckboxInput(attrs={"class": "form-check"}),
+            "is_mandatory": forms.CheckboxInput(attrs={"class": "form-check"}),
             "effective_from": forms.DateInput(attrs={"class": "form-input w-full", "type": "date"}),
             "parent_clause": forms.Select(attrs={"class": "form-select w-full"}),
             "template_section": forms.Select(attrs={"class": "form-select w-full"}),
