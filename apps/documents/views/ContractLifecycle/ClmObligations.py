@@ -267,7 +267,7 @@ def clm_obligation_edit(request, pk):
             "obj": obj,
             "is_edit": True,
             "title": f"Edit {obj.number}",
-            "cancel_url": reverse("documents:clm_obligation_detail", pk=obj.pk),
+            "cancel_url": reverse("documents:clm_obligation_detail", kwargs={"pk": obj.pk}),
         },
     )
 
@@ -295,12 +295,6 @@ def clm_obligation_delete(request, pk):
 @require_POST
 def clm_obligation_transition(request, pk):
     form = ClmObligationTransitionForm(request.POST)
-    if not form.is_valid():
-        messages.error(request, "Invalid obligation transition request.")
-        return redirect("documents:clm_obligation_detail", pk=pk)
-
-    target_status = form.cleaned_data["target_status"]
-    evidence_notes = (form.cleaned_data.get("evidence_notes") or "").strip()
 
     verb_map = {
         "in_progress": "start",
@@ -317,6 +311,12 @@ def clm_obligation_transition(request, pk):
             pk,
             queryset=ClmObligation.objects.select_for_update().select_related("contract"),
         )
+        if not form.is_valid():
+            messages.error(request, "Invalid obligation transition request.")
+            return redirect("documents:clm_obligation_detail", pk=obj.pk)
+
+        target_status = form.cleaned_data["target_status"]
+        evidence_notes = (form.cleaned_data.get("evidence_notes") or "").strip()
         allowed = ALLOWED_OBLIGATION_TRANSITIONS.get(obj.status, ())
         if target_status not in allowed:
             messages.error(request, f"Cannot move obligation from {obj.get_status_display()} to {target_status}.")
