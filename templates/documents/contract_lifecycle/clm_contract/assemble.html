@@ -8,13 +8,13 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_contract_list' %}">Contracts</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_contract_detail' obj.pk %}">{{ obj.number }}</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>Assemble</span>
         </div>
         <h1 class="page-title">Assemble Contract — {{ obj.number }}</h1>
@@ -28,7 +28,7 @@
 </div>
 
 <div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
-    <strong>Deterministic Assembly:</strong> Uses safe <code>&#123;&#123;token&#125;&#125;</code> regex placeholder replacement against approved clauses and templates. No Django template evaluation (SSTI-safe) and no live AI/LLM generation are used. Default contract tokens (<code>contract_number</code>, <code>contract_title</code>, <code>counterparty_name</code>, <code>governing_law</code>, <code>jurisdiction</code>, <code>effective_date</code>, <code>expiration_date</code>) are supplied automatically.
+    <strong>Deterministic Assembly:</strong> Uses safe <code>&#123;&#123;token&#125;&#125;</code> regex placeholder replacement against approved clauses and templates. No Django template evaluation (SSTI-safe) and no live AI/LLM generation are used. Default contract tokens (<code>contract_number</code>, <code>contract_title</code>, <code>counterparty_name</code>, <code>governing_law</code>, <code>jurisdiction</code>, <code>effective_date</code>, <code>expiration_date</code>) are supplied automatically and always take precedence over custom tokens.
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -47,19 +47,19 @@
                     <div class="form-group mb-0 md:col-span-2">
                         <label class="form-label" for="{{ form.template.id_for_label }}">Base Template (13.1)</label>
                         {{ form.template }}
-                        {% if form.template.errors %}<div class="form-error">{{ form.template.errors.0 }}</div>{% endif %}
+                        {% for err in form.template.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.clause_tier.id_for_label }}">Clause Fallback Tier</label>
                         {{ form.clause_tier }}
-                        {% if form.clause_tier.errors %}<div class="form-error">{{ form.clause_tier.errors.0 }}</div>{% endif %}
+                        {% for err in form.clause_tier.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                     </div>
                 </div>
 
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.output_target.id_for_label }}">Output Target</label>
                     {{ form.output_target }}
-                    {% if form.output_target.errors %}<div class="form-error">{{ form.output_target.errors.0 }}</div>{% endif %}
+                    {% for err in form.output_target.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
 
                 <div class="form-group mb-0">
@@ -76,20 +76,20 @@
                     {% else %}
                     <div class="text-sm text-muted">No approved clauses available yet. Approve clauses in the Clause Library first.</div>
                     {% endif %}
-                    {% if form.clauses.errors %}<div class="form-error">{{ form.clauses.errors.0 }}</div>{% endif %}
+                    {% for err in form.clauses.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
 
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.tokens_json.id_for_label }}">Custom Tokens (Flat JSON Object)</label>
                     {{ form.tokens_json }}
                     <div class="text-xs text-muted mt-1">{{ form.tokens_json.help_text }}</div>
-                    {% if form.tokens_json.errors %}<div class="form-error">{{ form.tokens_json.errors.0 }}</div>{% endif %}
+                    {% for err in form.tokens_json.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
 
                 <div class="form-group mb-0">
                     <label class="form-label" for="{{ form.assembly_notes.id_for_label }}">Assembly Notes</label>
                     {{ form.assembly_notes }}
-                    {% if form.assembly_notes.errors %}<div class="form-error">{{ form.assembly_notes.errors.0 }}</div>{% endif %}
+                    {% for err in form.assembly_notes.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
                 </div>
 
                 <div class="flex justify-end gap-2">
