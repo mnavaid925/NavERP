@@ -5,9 +5,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kiosk — {{ obj.title }}</title>
-    <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+    {% comment %} Apply saved UI preferences before paint to avoid a flash of the default theme. {% endcomment %}
+    <script>
+      (function () {
+        try {
+          var s = JSON.parse(localStorage.getItem("naverp.ui")) || {};
+          if (s.mode === "dark") document.documentElement.classList.add("dark");
+        } catch (e) {}
+      })();
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>tailwind.config = { darkMode: "class" };</script>
+    <link rel="stylesheet" href="{% static 'css/theme.css' %}?v=5">
 </head>
-<body class="bg-slate-100 text-slate-900 min-h-screen flex items-center justify-center p-6">
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen flex items-center justify-center p-6">
 <main class="w-full max-w-3xl">
     <div class="card shadow-lg" style="border-top: 6px solid {{ obj.accent_color }};">
         <div class="card-header">
@@ -19,21 +30,21 @@
         </div>
         <div class="card-body">
             {% if obj.allow_offline_cache %}
-            <div class="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            <div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-3 py-2 text-xs text-blue-900 dark:text-blue-200">
                 Offline-cache flag is enabled on this form. Full Service Worker / IndexedDB background sync is not installed; keep network connectivity active during submission.
             </div>
             {% endif %}
 
             {% if window_closed %}
-            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-4 text-base text-amber-900">
+            <div class="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-4 text-base text-amber-900 dark:text-amber-200">
                 This kiosk station is currently closed.
             </div>
             {% elif cap_reached %}
-            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-4 text-base text-amber-900">
+            <div class="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-4 text-base text-amber-900 dark:text-amber-200">
                 Maximum submission limit reached for this kiosk form.
             </div>
             {% elif rate_limited %}
-            <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-4 text-base text-red-900">
+            <div class="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-4 py-4 text-base text-red-900 dark:text-red-200">
                 Submission rate limit reached. Please wait before submitting again.
             </div>
             {% elif passcode_required %}
@@ -50,8 +61,8 @@
             </form>
             {% elif submitted_ok %}
             <div class="text-center py-8 space-y-4">
-                <div class="text-2xl font-semibold text-green-800">{{ theme_config.confirmation_title|default:"Thank You!" }}</div>
-                <p class="text-base text-muted">{{ theme_config.confirmation_message|default:"Your submission has been recorded." }}</p>
+                <div class="text-2xl font-semibold text-green-800 dark:text-green-300">{{ theme_config.confirmation_title|default:"Thank You!" }}</div>
+                <p class="text-base text-muted">{% if collision_generic %}Your submission was already received.{% else %}{{ theme_config.confirmation_message|default:"Your submission has been recorded." }}{% endif %}</p>
                 {% if submission_ref %}<div class="font-mono text-sm">Ref: {{ submission_ref }}</div>{% endif %}
                 <p class="text-xs text-muted">Resetting kiosk in <span id="ef-reset-countdown">{{ auto_reset_seconds }}</span>s...</p>
                 <a href="{{ request.path }}" class="btn btn-primary">Start Next Submission</a>
@@ -72,8 +83,8 @@
             </script>
             {% else %}
             {% if validation_errors %}
-            <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-                <ul class="list-disc pl-5 space-y-0.5">
+            <div class="mb-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-900 dark:text-red-200">
+                <ul class="list-disc ps-5 space-y-0.5">
                     {% for err in validation_errors %}
                     <li>{{ err.message }}</li>
                     {% endfor %}
@@ -88,7 +99,7 @@
 
                 {% for field in fields %}
                 {% if field.type == 'heading' %}
-                <h2 class="text-lg font-semibold pt-2 border-b border-slate-200 pb-1">{{ field.label }}</h2>
+                <h2 class="text-lg font-semibold pt-2 border-b border-slate-200 dark:border-slate-700 pb-1">{{ field.label }}</h2>
                 {% elif field.type == 'calculated' %}
                 <div class="text-xs text-muted">{{ field.label }} computes automatically.</div>
                 {% elif field.type == 'long_text' %}
@@ -180,9 +191,9 @@
                 {% endfor %}
 
                 {% if obj.consent_required %}
-                <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3">
                     <label class="inline-flex items-center gap-2 text-sm cursor-pointer" for="id_kiosk_consent">
-                        <input type="checkbox" id="id_kiosk_consent" name="consent_captured" required>
+                        <input type="checkbox" id="id_kiosk_consent" name="consent_captured" {% if consent_captured %}checked{% endif %} required>
                         <span>I consent to processing this submission{% if obj.consent_purpose %} for <strong>{{ obj.consent_purpose.name }}</strong>{% endif %}.</span>
                     </label>
                 </div>
@@ -202,6 +213,9 @@
                     clearTimeout(idleTimer);
                     idleTimer = setTimeout(() => { window.location.href = window.location.pathname; }, {{ idle_timeout_seconds|default:120 }} * 1000);
                 };
+                ["input", "keydown", "pointerdown"].forEach((evt) => {
+                    document.addEventListener(evt, resetIdle, { passive: true });
+                });
                 document.querySelectorAll("[data-fkey]").forEach((el) => {
                     el.addEventListener("focus", () => { if (lastInput) lastInput.value = el.getAttribute("data-fkey") || ""; resetIdle(); });
                     el.addEventListener("change", () => { if (lastInput) lastInput.value = el.getAttribute("data-fkey") || ""; resetIdle(); });
