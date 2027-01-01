@@ -183,7 +183,7 @@
                             <td><span class="badge badge-info">{{ entry.action|default:"—" }}</span></td>
                             <td class="text-xs">{{ entry.actor|default:"—" }}</td>
                             <td class="text-xs">{{ entry.comment|default:"—" }}</td>
-                            <td class="font-mono text-xs">{{ entry.at|default:entry.entered_at|default:"—" }}</td>
+                            <td class="font-mono text-xs">{% if entry.at %}{{ entry.at }}{% elif entry.entered_at %}{{ entry.entered_at }}{% else %}—{% endif %}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
