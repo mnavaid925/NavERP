@@ -1,0 +1,1079 @@
+import csv
+import hashlib
+from datetime import timedelta
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.db import transaction
+from django.db.models import Avg, Count, DurationField, Exists, ExpressionWrapper, F, Max, OuterRef, Q, Sum
+from django.http import HttpResponseForbidden, StreamingHttpResponse
+from django.urls import reverse
+from django.utils.text import slugify
+
+from apps.documents.forms.ContractLifecycle.ClmContracts import (
+    ClmContractAssembleForm,
+    ClmContractEnvelopeForm,
+    ClmContractForm,
+    ClmContractStageForm,
+)
+from apps.documents.models.ApprovalWorkflow.DocumentSignatures import DocumentSignature
+from apps.documents.models.ArchivalPreservation.ArchivePolicies import ArchivePolicy
+from apps.documents.models.ContractLifecycle.ClmClauses import ClmClause
+from apps.documents.models.ContractLifecycle.ClmContracts import ClmContract
+from apps.documents.models.ContractLifecycle.ClmNegotiationRounds import ClmNegotiationRound
+from apps.documents.models.ContractLifecycle.ClmObligations import ClmObligation
+from apps.documents.models.DocumentAuthoring.DocumentDrafts import DocumentDraft
+from apps.documents.models.RecordsManagement.DocumentLegalHolds import DocumentLegalHold
+from apps.documents.models.RecordsManagement.RecordDeclarations import RecordDeclaration
+from apps.documents.models.VersionControl.Documents import Document
+from apps.documents.models.VersionControl.DocumentVersions import DocumentVersion
+from apps.documents.services.audit import log_document_event
+from apps.documents.services.contract_lifecycle import (
+    ADMIN_ONLY_STAGES,
+    ALLOWED_ENVELOPE_TRANSITIONS,
+    ALLOWED_STAGE_TRANSITIONS,
+    MAX_CSV_ROWS,
+    assemble_contract_text,
+    csv_safe,
+    transition_contract_stage,
+)
+from apps.documents.views._common import (
+    documents_object,
+    login_required,
+    messages,
+    paginate_queryset,
+    redirect,
+    render,
+    require_POST,
+    tenant_admin_required,
+    timezone,
+    write_audit_log,
+)
+
+
+def _is_clm_admin(user) -> bool:
+    return bool(user and user.is_authenticated and (user.is_superuser or getattr(user, "is_tenant_admin", False)))
+
+
+def _duration_to_days(duration) -> float | None:
+    if duration is None:
+        return None
+    return round(duration.total_seconds() / 86400.0, 1)
+
+
+@login_required
+def clm_contract_list(request):
+    tenant = request.tenant
+    base_qs = ClmContract.objects.filter(tenant=tenant)
+    today = timezone.localdate()
+
+    q = (request.GET.get("q") or "").strip()
+    contract_type = (request.GET.get("contract_type") or "").strip()
+    direction = (request.GET.get("direction") or "").strip()
+    lifecycle_stage = (request.GET.get("lifecycle_stage") or "").strip()
+    execution_method = (request.GET.get("execution_method") or "").strip()
+    risk_tier = (request.GET.get("risk_tier") or "").strip()
+    expiring_window = (request.GET.get("expiring_window") or "").strip()
+    source_module = (request.GET.get("source_module") or "").strip()
+
+    valid_types = {val for val, _ in ClmContract.CONTRACT_TYPE_CHOICES}
+    valid_directions = {val for val, _ in ClmContract.DIRECTION_CHOICES}
+    valid_stages = {val for val, _ in ClmContract.LIFECYCLE_STAGE_CHOICES}
+    valid_methods = {val for val, _ in ClmContract.EXECUTION_METHOD_CHOICES}
+    valid_tiers = {val for val, _ in ClmContract.RISK_TIER_CHOICES}
+    valid_sources = {val for val, _ in ClmContract.SOURCE_MODULE_CHOICES}
+
+    qs = base_qs.select_related(
+        "counterparty",
+        "org_unit",
+        "owner",
+        "currency",
+        "parent_contract",
+        "active_version",
+    ).defer("selected_clauses_json", "assembly_notes", "termination_reason")
+
+    if q:
+        version_match = DocumentVersion.objects.filter(
+            tenant=tenant,
+            document_id=OuterRef("document_id"),
+            extracted_text__icontains=q,
+        )
+        qs = qs.annotate(_has_ver_match=Exists(version_match)).filter(
+            Q(title__icontains=q)
+            | Q(number__icontains=q)
+            | Q(counterparty__name__icontains=q)
+            | Q(governing_law__icontains=q)
+            | Q(jurisdiction__icontains=q)
+            | Q(source_ref_number__icontains=q)
+            | Q(_has_ver_match=True)
+        )
+    if contract_type in valid_types:
+        qs = qs.filter(contract_type=contract_type)
+    else:
+        contract_type = ""
+    if direction in valid_directions:
+        qs = qs.filter(direction=direction)
+    else:
+        direction = ""
+    if lifecycle_stage in valid_stages:
+        qs = qs.filter(lifecycle_stage=lifecycle_stage)
+    else:
+        lifecycle_stage = ""
+    if execution_method in valid_methods:
+        qs = qs.filter(execution_method=execution_method)
+    else:
+        execution_method = ""
+    if risk_tier in valid_tiers:
+        qs = qs.filter(risk_tier=risk_tier)
+    else:
+        risk_tier = ""
+    if source_module in valid_sources:
+        qs = qs.filter(source_module=source_module)
+    else:
+        source_module = ""
+
+    if expiring_window in ("30", "60", "90"):
+        qs = qs.filter(
+            lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+            expiration_date__gte=today,
+            expiration_date__lte=today + timedelta(days=int(expiring_window)),
+        )
+    elif expiring_window == "notice":
+        qs = qs.filter(
+            lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+            notice_deadline__isnull=False,
+            notice_deadline__lte=today,
+            expiration_date__gte=today,
+        )
+    else:
+        expiring_window = ""
+
+    stats = base_qs.aggregate(
+        total=Count("id"),
+        active=Count("id", filter=Q(lifecycle_stage__in=ClmContract.ACTIVE_STAGES)),
+        pending_signature=Count("id", filter=Q(lifecycle_stage="pending_signature")),
+        expiring_60=Count(
+            "id",
+            filter=Q(
+                lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+                expiration_date__gte=today,
+                expiration_date__lte=today + timedelta(days=60),
+            ),
+        ),
+        high_risk=Count("id", filter=Q(risk_tier__in=("high", "critical"))),
+    )
+
+    total_count = qs.count()
+    page_obj = paginate_queryset(qs, request, per_page=15, total_count=total_count)
+
+    return render(
+        request,
+        "documents/contract_lifecycle/clm_contract/list.html",
+        {
+            "contracts": page_obj.object_list,
+            "page_obj": page_obj,
+            "total_count": total_count,
+            "contract_type_choices": ClmContract.CONTRACT_TYPE_CHOICES,
+            "direction_choices": ClmContract.DIRECTION_CHOICES,
+            "lifecycle_stage_choices": ClmContract.LIFECYCLE_STAGE_CHOICES,
+            "execution_method_choices": ClmContract.EXECUTION_METHOD_CHOICES,
+            "risk_tier_choices": ClmContract.RISK_TIER_CHOICES,
+            "source_module_choices": ClmContract.SOURCE_MODULE_CHOICES,
+            "stats": stats,
+            "q": q,
+            "contract_type": contract_type,
+            "direction": direction,
+            "lifecycle_stage": lifecycle_stage,
+            "execution_method": execution_method,
+            "risk_tier": risk_tier,
+            "expiring_window": expiring_window,
+            "source_module": source_module,
+            "is_clm_admin": _is_clm_admin(request.user),
+        },
+    )
+
+
+@login_required
+def clm_contract_create(request):
+    if request.method == "POST":
+        form = ClmContractForm(request.POST, tenant=request.tenant)
+        if form.is_valid():
+            with transaction.atomic():
+                obj = form.save(commit=False)
+                obj.tenant = request.tenant
+                obj.owner = request.user
+                obj.save()
+                write_audit_log(
+                    request.user,
+                    obj,
+                    "create",
+                    changes={"number": obj.number, "contract_type": obj.contract_type},
+                    tenant=request.tenant,
+                )
+                log_document_event(
+                    request.tenant,
+                    "contract_created",
+                    document=obj.document,
+                    version=obj.active_version,
+                    actor=request.user,
+                    request=request,
+                    details={"contract_number": obj.number, "contract_type": obj.contract_type},
+                )
+            messages.success(request, f"Contract {obj.number} created.")
+            return redirect("documents:clm_contract_detail", pk=obj.pk)
+    else:
+        form = ClmContractForm(tenant=request.tenant)
+
+    return render(
+        request,
+        "documents/contract_lifecycle/clm_contract/form.html",
+        {
+            "form": form,
+            "obj": None,
+            "is_edit": False,
+            "title": "New CLM Contract",
+            "cancel_url": reverse("documents:clm_contract_list"),
+        },
+    )
+
+
+@login_required
+def clm_contract_detail(request, pk):
+    obj = documents_object(
+        request,
+        ClmContract,
+        pk,
+        select_related=(
+            "parent_contract",
+            "document",
+            "active_version",
+            "template",
+            "draft",
+            "intake_submission",
+            "approval_workflow",
+            "esign_connector",
+            "certificate_document",
+            "counterparty",
+            "org_unit",
+            "owner",
+            "legal_counsel",
+            "currency",
+            "payment_term",
+        ),
+    )
+    child_contracts = (
+        ClmContract.objects.filter(tenant=request.tenant, parent_contract=obj)
+        .select_related("counterparty", "currency")
+        .order_by("number")
+    )
+    negotiation_rounds = (
+        ClmNegotiationRound.objects.filter(tenant=request.tenant, contract=obj)
+        .select_related("clause", "submitted_by", "share", "approval_workflow")
+        .order_by("-round_number", "-id")
+    )
+    obligations = (
+        ClmObligation.objects.filter(tenant=request.tenant, contract=obj)
+        .select_related("owner", "currency", "task", "evidence_document")
+        .order_by("due_date", "-risk_level", "-id")
+    )
+    if obj.document_id:
+        retention_records = (
+            RecordDeclaration.objects.filter(tenant=request.tenant, document=obj.document)
+            .select_related("retention_schedule")
+            .order_by("-declaration_date")[:10]
+        )
+        active_holds = (
+            DocumentLegalHold.objects.filter(tenant=request.tenant, document=obj.document, is_active=True)
+            .order_by("-placed_at")[:10]
+        )
+        internal_signatures = (
+            DocumentSignature.objects.filter(tenant=request.tenant, document=obj.document)
+            .select_related("signer")
+            .order_by("-signed_at")[:10]
+        )
+    else:
+        retention_records = []
+        active_holds = []
+        internal_signatures = []
+
+    archive_policies = (
+        ArchivePolicy.objects.filter(tenant=request.tenant, is_active=True, trigger_type="event_contract_closed")
+        .order_by("priority", "name")[:5]
+    )
+
+    is_admin = _is_clm_admin(request.user)
+    allowed_stages = ALLOWED_STAGE_TRANSITIONS.get(obj.lifecycle_stage, ())
+    if not is_admin:
+        allowed_stages = tuple(s for s in allowed_stages if s not in ADMIN_ONLY_STAGES)
+    allowed_envelope_statuses = ALLOWED_ENVELOPE_TRANSITIONS.get(obj.external_envelope_status, ())
+
+    stage_form = ClmContractStageForm()
+    envelope_form = ClmContractEnvelopeForm(instance=obj, tenant=request.tenant)
+
+    return render(
+        request,
+        "documents/contract_lifecycle/clm_contract/detail.html",
+        {
+            "obj": obj,
+            "child_contracts": child_contracts,
+            "negotiation_rounds": negotiation_rounds,
+            "obligations": obligations,
+            "retention_records": retention_records,
+            "active_holds": active_holds,
+            "archive_policies": archive_policies,
+            "internal_signatures": internal_signatures,
+            "stage_form": stage_form,
+            "envelope_form": envelope_form,
+            "allowed_stages": allowed_stages,
+            "allowed_envelope_statuses": allowed_envelope_statuses,
+            "stage_choices": ClmContract.LIFECYCLE_STAGE_CHOICES,
+            "envelope_status_choices": ClmContract.ENVELOPE_STATUS_CHOICES,
+            "can_delete": is_admin,
+            "is_clm_admin": is_admin,
+        },
+    )
+
+
+@login_required
+def clm_contract_edit(request, pk):
+    obj = documents_object(request, ClmContract, pk)
+    if request.method == "POST":
+        form = ClmContractForm(request.POST, instance=obj, tenant=request.tenant)
+        if form.is_valid():
+            with transaction.atomic():
+                updated = form.save()
+                write_audit_log(
+                    request.user,
+                    updated,
+                    "update",
+                    changes={"title": updated.title, "contract_type": updated.contract_type},
+                    tenant=request.tenant,
+                )
+            messages.success(request, f"Contract {updated.number} updated.")
+            return redirect("documents:clm_contract_detail", pk=updated.pk)
+    else:
+        form = ClmContractForm(instance=obj, tenant=request.tenant)
+
+    return render(
+        request,
+        "documents/contract_lifecycle/clm_contract/form.html",
+        {
+            "form": form,
+            "obj": obj,
+            "is_edit": True,
+            "title": f"Edit {obj.number}",
+            "cancel_url": reverse("documents:clm_contract_detail", pk=obj.pk),
+        },
+    )
+
+
+@tenant_admin_required
+@require_POST
+def clm_contract_delete(request, pk):
+    with transaction.atomic():
+        obj = documents_object(
+            request,
+            ClmContract,
+            pk,
+            queryset=ClmContract.objects.select_for_update(),
+        )
+        number = obj.number
+        write_audit_log(request.user, obj, "delete", changes={"number": number}, tenant=request.tenant)
+        obj.delete()
+    messages.success(request, f"Contract {number} deleted.")
+    return redirect("documents:clm_contract_list")
+
+
+@login_required
+def clm_contract_assemble(request, pk):
+    obj = documents_object(
+        request,
+        ClmContract,
+        pk,
+        select_related=("template", "document", "draft", "counterparty", "org_unit"),
+    )
+    approved_clauses = ClmClause.objects.filter(tenant=request.tenant, status="approved").order_by("category", "code")
+    assembled_preview = None
+
+    if request.method == "POST":
+        form = ClmContractAssembleForm(request.POST, tenant=request.tenant)
+        if form.is_valid():
+            template = form.cleaned_data.get("template")
+            selected_clauses = list(form.cleaned_data.get("clauses") or [])
+            tier = form.cleaned_data.get("clause_tier") or "preferred"
+            tokens = form.cleaned_data.get("tokens_json") or {}
+            output_target = form.cleaned_data.get("output_target") or "draft"
+            assembly_notes = (form.cleaned_data.get("assembly_notes") or "").strip()
+
+            # Supply safe default contract metadata tokens without overriding explicit entries.
+            merged_tokens = {
+                "contract_number": obj.number,
+                "contract_title": obj.title,
+                "counterparty_name": obj.counterparty.name if obj.counterparty_id else "",
+                "governing_law": obj.governing_law,
+                "jurisdiction": obj.jurisdiction,
+                "effective_date": obj.effective_date.isoformat() if obj.effective_date else "",
+                "expiration_date": obj.expiration_date.isoformat() if obj.expiration_date else "",
+            }
+            merged_tokens.update(tokens)
+
+            clause_selections = [{"clause": c, "tier": tier} for c in selected_clauses]
+            result = assemble_contract_text(template, clause_selections, merged_tokens, escape_html=False)
+            assembled_preview = result
+
+            with transaction.atomic():
+                locked = (
+                    ClmContract.objects.select_for_update()
+                    .filter(tenant=request.tenant, pk=obj.pk)
+                    .first()
+                )
+                if locked is None:
+                    messages.error(request, "Contract not found.")
+                    return redirect("documents:clm_contract_list")
+
+                locked.selected_clauses_json = result["selected_clauses_json"]
+                if template is not None:
+                    locked.template = template
+                if assembly_notes:
+                    locked.assembly_notes = assembly_notes
+
+                update_fields = ["selected_clauses_json", "template", "assembly_notes", "updated_at"]
+                assembled_text = result["assembled_text"]
+
+                if output_target == "draft":
+                    draft = DocumentDraft.objects.create(
+                        tenant=request.tenant,
+                        title=f"{locked.number} — {locked.title} Draft"[:255],
+                        document_type="contract",
+                        template=template,
+                        content=assembled_text,
+                        content_format="plain",
+                        author=request.user,
+                        department=locked.org_unit,
+                        related_party=locked.counterparty,
+                    )
+                    locked.draft = draft
+                    update_fields.append("draft")
+                elif output_target == "version":
+                    doc = locked.document
+                    if doc is None:
+                        base_slug = slugify(locked.title)[:80] or locked.number.lower()
+                        doc = Document.objects.create(
+                            tenant=request.tenant,
+                            title=locked.title[:255],
+                            slug=f"{base_slug}-{locked.number.lower()}"[:120],
+                            document_type="contract",
+                            status="draft",
+                            owner=request.user,
+                            department=locked.org_unit,
+                        )
+                        locked.document = doc
+                        update_fields.append("document")
+
+                    doc = Document.objects.select_for_update().get(pk=doc.pk, tenant=request.tenant)
+                    max_minor = (
+                        DocumentVersion.objects.filter(tenant=request.tenant, document=doc).aggregate(
+                            m=Max("minor_number")
+                        )["m"]
+                        or 0
+                    )
+                    next_minor = max_minor + 1
+                    label = f"v1.{next_minor}"
+                    while DocumentVersion.objects.filter(
+                        tenant=request.tenant, document=doc, version_label=label
+                    ).exists():
+                        next_minor += 1
+                        label = f"v1.{next_minor}"
+
+                    payload_bytes = assembled_text.encode("utf-8")
+                    file_name = f"{locked.number.lower()}-v1-{next_minor}.txt"
+                    digest = hashlib.sha256(payload_bytes).hexdigest()
+                    dv = DocumentVersion(
+                        tenant=request.tenant,
+                        document=doc,
+                        version_label=label,
+                        major_number=1,
+                        minor_number=next_minor,
+                        patch_number=0,
+                        version_type="minor",
+                        file_name=file_name,
+                        file_size=len(payload_bytes),
+                        file_hash=digest,
+                        mime_type="text/plain",
+                        change_summary=f"Assembled via CLM 13.16 ({len(selected_clauses)} clause(s), tier={tier})",
+                        extracted_text=assembled_text,
+                        is_official=False,
+                        status="draft",
+                        author=request.user,
+                    )
+                    dv.file.save(file_name, ContentFile(payload_bytes), save=False)
+                    dv.save()
+
+                    locked.active_version = dv
+                    update_fields.append("active_version")
+                    doc.current_version_label = label
+                    doc.current_version_no = (doc.current_version_no or 0) + 1
+                    doc.save(update_fields=["current_version_label", "current_version_no", "updated_at"])
+
+                locked.save(update_fields=update_fields)
+
+                if selected_clauses:
+                    clause_ids = [c.pk for c in selected_clauses]
+                    ClmClause.objects.filter(tenant=request.tenant, pk__in=clause_ids).update(
+                        usage_count=F("usage_count") + 1
+                    )
+
+                write_audit_log(
+                    request.user,
+                    locked,
+                    "assemble",
+                    changes={
+                        "output_target": output_target,
+                        "clause_count": len(selected_clauses),
+                        "tier": tier,
+                    },
+                    tenant=request.tenant,
+                )
+                log_document_event(
+                    request.tenant,
+                    "contract_assembled",
+                    document=locked.document,
+                    version=locked.active_version,
+                    actor=request.user,
+                    request=request,
+                    details={
+                        "contract_number": locked.number,
+                        "output_target": output_target,
+                        "clause_count": len(selected_clauses),
+                        "missing_clauses": result["missing_clauses"],
+                    },
+                )
+
+            if result["missing_clauses"]:
+                messages.warning(
+                    request,
+                    f"Contract assembled with blank text for tier '{tier}' on: {', '.join(result['missing_clauses'])}.",
+                )
+            else:
+                messages.success(request, f"Contract {obj.number} assembled ({output_target}).")
+            return redirect("documents:clm_contract_detail", pk=obj.pk)
+    else:
+        initial = {"template": obj.template_id, "assembly_notes": obj.assembly_notes}
+        form = ClmContractAssembleForm(initial=initial, tenant=request.tenant)
+
+    return render(
+        request,
+        "documents/contract_lifecycle/clm_contract/assemble.html",
+        {
+            "obj": obj,
+            "form": form,
+            "assembled_preview": assembled_preview,
+            "approved_clauses": approved_clauses,
+            "existing_selection": obj.selected_clauses_json or [],
+            "cancel_url": reverse("documents:clm_contract_detail", pk=obj.pk),
+        },
+    )
+
+
+@login_required
+@require_POST
+def clm_contract_transition(request, pk):
+    form = ClmContractStageForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Invalid lifecycle stage request.")
+        return redirect("documents:clm_contract_detail", pk=pk)
+
+    target_stage = form.cleaned_data["target_stage"]
+    reason = form.cleaned_data.get("termination_reason") or ""
+
+    if target_stage in ADMIN_ONLY_STAGES and not _is_clm_admin(request.user):
+        return HttpResponseForbidden("Only tenant admins may terminate or archive contracts.")
+
+    with transaction.atomic():
+        obj = documents_object(
+            request,
+            ClmContract,
+            pk,
+            queryset=ClmContract.objects.select_for_update(),
+        )
+        old_stage = obj.lifecycle_stage
+        try:
+            transition_contract_stage(obj, target_stage, actor=request.user, reason=reason, save=True)
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("documents:clm_contract_detail", pk=obj.pk)
+
+        audit_verb = "execute" if target_stage == "executed" else "stage"
+        doc_event = "contract_executed" if target_stage == "executed" else "contract_stage_changed"
+        write_audit_log(
+            request.user,
+            obj,
+            audit_verb,
+            changes={"from_stage": old_stage, "to_stage": target_stage},
+            tenant=request.tenant,
+        )
+        log_document_event(
+            request.tenant,
+            doc_event,
+            document=obj.document,
+            version=obj.active_version,
+            actor=request.user,
+            request=request,
+            details={"contract_number": obj.number, "from_stage": old_stage, "to_stage": target_stage},
+        )
+    messages.success(request, f"Contract {obj.number} moved to {obj.get_lifecycle_stage_display()}.")
+    return redirect("documents:clm_contract_detail", pk=obj.pk)
+
+
+@login_required
+@require_POST
+def clm_contract_update_envelope(request, pk):
+    obj = documents_object(request, ClmContract, pk)
+    original_connector_id = obj.esign_connector_id
+    original_status = obj.external_envelope_status
+    form = ClmContractEnvelopeForm(request.POST, instance=obj, tenant=request.tenant)
+    if not form.is_valid():
+        err_bits = [f"{k}: {', '.join(v)}" for k, v in form.errors.items()]
+        messages.error(request, "Could not update envelope metadata. " + " | ".join(err_bits))
+        return redirect("documents:clm_contract_detail", pk=obj.pk)
+
+    new_connector = form.cleaned_data.get("esign_connector")
+    new_connector_id = new_connector.pk if new_connector is not None else None
+    if new_connector_id != original_connector_id and not _is_clm_admin(request.user):
+        return HttpResponseForbidden("Only tenant admins may change or override the eSignature connector.")
+
+    with transaction.atomic():
+        updated = form.save(commit=False)
+        now = timezone.now()
+        update_fields = [
+            "execution_method",
+            "esign_connector",
+            "external_envelope_id",
+            "external_envelope_status",
+            "external_signing_url",
+            "certificate_document",
+            "updated_at",
+        ]
+        if updated.external_envelope_status == "sent" and updated.sent_for_signature_at is None:
+            updated.sent_for_signature_at = now
+            update_fields.append("sent_for_signature_at")
+        if updated.external_envelope_status == "completed" and updated.executed_at is None:
+            updated.executed_at = now
+            update_fields.append("executed_at")
+        updated.save(update_fields=update_fields)
+
+        if updated.external_envelope_status == "sent" and original_status != "sent":
+            audit_verb = "send_sign"
+            doc_event = "contract_sent_for_sign"
+        elif updated.external_envelope_status == "completed" and original_status != "completed":
+            audit_verb = "execute"
+            doc_event = "contract_executed"
+        else:
+            audit_verb = "envelope"
+            doc_event = "contract_stage_changed"
+
+        write_audit_log(
+            request.user,
+            updated,
+            audit_verb,
+            changes={
+                "from_envelope_status": original_status,
+                "to_envelope_status": updated.external_envelope_status,
+                "execution_method": updated.execution_method,
+            },
+            tenant=request.tenant,
+        )
+        log_document_event(
+            request.tenant,
+            doc_event,
+            document=updated.document,
+            version=updated.active_version,
+            actor=request.user,
+            request=request,
+            details={
+                "contract_number": updated.number,
+                "envelope_status": updated.external_envelope_status,
+                "execution_method": updated.execution_method,
+                "external_envelope_id": updated.external_envelope_id,
+            },
+        )
+    messages.success(request, f"Envelope metadata updated for {updated.number}.")
+    return redirect("documents:clm_contract_detail", pk=updated.pk)
+
+
+@login_required
+def clm_execution_queue(request):
+    tenant = request.tenant
+    base_qs = ClmContract.objects.filter(tenant=tenant)
+
+    q = (request.GET.get("q") or "").strip()
+    execution_method = (request.GET.get("execution_method") or "").strip()
+    external_envelope_status = (request.GET.get("external_envelope_status") or "").strip()
+    lifecycle_stage = (request.GET.get("lifecycle_stage") or "").strip()
+
+    valid_methods = {val for val, _ in ClmContract.EXECUTION_METHOD_CHOICES}
+    valid_env = {val for val, _ in ClmContract.ENVELOPE_STATUS_CHOICES}
+    valid_stages = {val for val, _ in ClmContract.LIFECYCLE_STAGE_CHOICES}
+
+    qs = base_qs.select_related(
+        "counterparty",
+        "esign_connector",
+        "owner",
+        "certificate_document",
+    ).order_by("-sent_for_signature_at", "-updated_at", "-id")
+
+    if q:
+        qs = qs.filter(
+            Q(title__icontains=q)
+            | Q(number__icontains=q)
+            | Q(external_envelope_id__icontains=q)
+            | Q(counterparty__name__icontains=q)
+        )
+    if execution_method in valid_methods:
+        qs = qs.filter(execution_method=execution_method)
+    else:
+        execution_method = ""
+    if external_envelope_status in valid_env:
+        qs = qs.filter(external_envelope_status=external_envelope_status)
+    else:
+        external_envelope_status = ""
+    if lifecycle_stage in valid_stages:
+        qs = qs.filter(lifecycle_stage=lifecycle_stage)
+    else:
+        lifecycle_stage = ""
+
+    stats = base_qs.aggregate(
+        total=Count("id"),
+        pending_signature=Count("id", filter=Q(lifecycle_stage="pending_signature")),
+        sent_or_delivered=Count("id", filter=Q(external_envelope_status__in=("sent", "delivered"))),
+        completed=Count("id", filter=Q(external_envelope_status="completed")),
+        declined_or_voided=Count("id", filter=Q(external_envelope_status__in=("declined", "voided"))),
+    )
+
+    total_count = qs.count()
+    page_obj = paginate_queryset(qs, request, per_page=15, total_count=total_count)
+
+    return render(
+        request,
+        "documents/contract_lifecycle/execution_queue/list.html",
+        {
+            "contracts": page_obj.object_list,
+            "page_obj": page_obj,
+            "total_count": total_count,
+            "execution_method_choices": ClmContract.EXECUTION_METHOD_CHOICES,
+            "envelope_status_choices": ClmContract.ENVELOPE_STATUS_CHOICES,
+            "lifecycle_stage_choices": ClmContract.LIFECYCLE_STAGE_CHOICES,
+            "stats": stats,
+            "q": q,
+            "execution_method": execution_method,
+            "external_envelope_status": external_envelope_status,
+            "lifecycle_stage": lifecycle_stage,
+            "is_clm_admin": _is_clm_admin(request.user),
+        },
+    )
+
+
+@login_required
+def clm_dashboard(request):
+    tenant = request.tenant
+    today = timezone.localdate()
+    contracts_qs = ClmContract.objects.filter(tenant=tenant)
+    rounds_qs = ClmNegotiationRound.objects.filter(tenant=tenant)
+    obligations_qs = ClmObligation.objects.filter(tenant=tenant)
+
+    summary = contracts_qs.aggregate(
+        total_contracts=Count("id"),
+        active_contracts=Count("id", filter=Q(lifecycle_stage__in=ClmContract.ACTIVE_STAGES)),
+        expiring_30_count=Count(
+            "id",
+            filter=Q(
+                lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+                expiration_date__gte=today,
+                expiration_date__lte=today + timedelta(days=30),
+            ),
+        ),
+        expiring_60_count=Count(
+            "id",
+            filter=Q(
+                lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+                expiration_date__gte=today,
+                expiration_date__lte=today + timedelta(days=60),
+            ),
+        ),
+        expiring_90_count=Count(
+            "id",
+            filter=Q(
+                lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+                expiration_date__gte=today,
+                expiration_date__lte=today + timedelta(days=90),
+            ),
+        ),
+        notice_window_count=Count(
+            "id",
+            filter=Q(
+                lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+                notice_deadline__isnull=False,
+                notice_deadline__lte=today,
+                expiration_date__gte=today,
+            ),
+        ),
+        high_risk_count=Count("id", filter=Q(risk_tier__in=("high", "critical"))),
+    )
+
+    expiring_windows = []
+    for days in (30, 60, 90):
+        win_qs = contracts_qs.filter(
+            lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+            expiration_date__gte=today,
+            expiration_date__lte=today + timedelta(days=days),
+        )
+        rows = (
+            win_qs.values("currency__code")
+            .annotate(
+                count=Count("id"),
+                tcv_sum=Sum("total_contract_value"),
+                acv_sum=Sum("annual_contract_value"),
+            )
+            .order_by("currency__code")
+        )
+        by_currency = [
+            {
+                "currency": row["currency__code"] or "UNSPECIFIED",
+                "count": row["count"],
+                "tcv_sum": row["tcv_sum"],
+                "acv_sum": row["acv_sum"],
+            }
+            for row in rows
+        ]
+        expiring_windows.append(
+            {
+                "label": f"Next {days} Days",
+                "count": summary[f"expiring_{days}_count"],
+                "by_currency": by_currency,
+            }
+        )
+
+    notice_contracts = (
+        contracts_qs.filter(
+            lifecycle_stage__in=ClmContract.ACTIVE_STAGES,
+            notice_deadline__isnull=False,
+            notice_deadline__lte=today,
+            expiration_date__gte=today,
+        )
+        .select_related("counterparty", "currency", "owner")
+        .order_by("notice_deadline", "expiration_date")[:15]
+    )
+
+    obligation_stats = obligations_qs.aggregate(
+        overdue=Count(
+            "id",
+            filter=Q(status__in=ClmObligation.OPEN_STATUSES, due_date__lt=today),
+        ),
+        due_soon_30=Count(
+            "id",
+            filter=Q(
+                status__in=ClmObligation.OPEN_STATUSES,
+                due_date__gte=today,
+                due_date__lte=today + timedelta(days=30),
+            ),
+        ),
+        in_alert_window=Count(
+            "id",
+            filter=Q(
+                status__in=ClmObligation.OPEN_STATUSES,
+                alert_trigger_date__isnull=False,
+                alert_trigger_date__lte=today,
+                due_date__gte=today,
+            ),
+        ),
+        at_risk=Count("id", filter=Q(status="at_risk")),
+        breached=Count("id", filter=Q(status="breached")),
+        completed=Count("id", filter=Q(status="completed")),
+    )
+
+    urgent_obligations = (
+        obligations_qs.filter(
+            Q(status__in=("at_risk", "breached"))
+            | Q(status__in=ClmObligation.OPEN_STATUSES, due_date__lte=today + timedelta(days=30))
+        )
+        .select_related("contract", "owner", "currency")
+        .order_by("due_date", "-risk_level")[:15]
+    )
+
+    exposure_rows = (
+        obligations_qs.filter(
+            status__in=("pending", "in_progress", "at_risk", "breached"),
+            financial_exposure__isnull=False,
+        )
+        .values("currency__code")
+        .annotate(exposure_sum=Sum("financial_exposure"), count=Count("id"))
+        .order_by("currency__code")
+    )
+    exposure_by_currency = [
+        {
+            "currency": row["currency__code"] or "UNSPECIFIED",
+            "exposure_sum": row["exposure_sum"],
+            "count": row["count"],
+        }
+        for row in exposure_rows
+    ]
+
+    neg_agg = rounds_qs.aggregate(
+        total_rounds=Count("id"),
+        deviation_count=Count(
+            "id",
+            filter=Q(playbook_position_used__in=("custom_deviation", "walk_away_breach")),
+        ),
+        avg_turnaround_hours=Avg("turnaround_hours"),
+    )
+    total_contracts = summary["total_contracts"] or 0
+    total_rounds = neg_agg["total_rounds"] or 0
+    avg_rounds_per_contract = round(total_rounds / total_contracts, 2) if total_contracts > 0 else None
+    deviation_rate_pct = round((neg_agg["deviation_count"] / total_rounds) * 100.0, 1) if total_rounds > 0 else None
+    avg_turnaround = (
+        Decimal(str(neg_agg["avg_turnaround_hours"])).quantize(Decimal("0.01"))
+        if neg_agg["avg_turnaround_hours"] is not None
+        else None
+    )
+    negotiation_metrics = {
+        "total_rounds": total_rounds,
+        "avg_rounds_per_contract": avg_rounds_per_contract,
+        "deviation_count": neg_agg["deviation_count"],
+        "deviation_rate_pct": deviation_rate_pct,
+        "avg_turnaround_hours": avg_turnaround,
+    }
+
+    total_cycle = contracts_qs.filter(executed_at__isnull=False).aggregate(
+        avg_dur=Avg(ExpressionWrapper(F("executed_at") - F("created_at"), output_field=DurationField()))
+    )["avg_dur"]
+    review_cycle = contracts_qs.filter(
+        submitted_for_review_at__isnull=False,
+        approved_at__isnull=False,
+        approved_at__gte=F("submitted_for_review_at"),
+    ).aggregate(
+        avg_dur=Avg(ExpressionWrapper(F("approved_at") - F("submitted_for_review_at"), output_field=DurationField()))
+    )["avg_dur"]
+    sign_cycle = contracts_qs.filter(
+        sent_for_signature_at__isnull=False,
+        executed_at__isnull=False,
+        executed_at__gte=F("sent_for_signature_at"),
+    ).aggregate(
+        avg_dur=Avg(ExpressionWrapper(F("executed_at") - F("sent_for_signature_at"), output_field=DurationField()))
+    )["avg_dur"]
+    cycle_metrics = {
+        "avg_total_cycle_days": _duration_to_days(total_cycle),
+        "avg_review_to_approval_days": _duration_to_days(review_cycle),
+        "avg_sign_to_execute_days": _duration_to_days(sign_cycle),
+    }
+
+    stage_counts = dict(contracts_qs.values_list("lifecycle_stage").annotate(c=Count("id")).values_list("lifecycle_stage", "c"))
+    stage_breakdown = [
+        {
+            "stage": val,
+            "label": label,
+            "count": stage_counts.get(val, 0),
+            "badge": ClmContract.STAGE_CSS.get(val, "badge-slate"),
+        }
+        for val, label in ClmContract.LIFECYCLE_STAGE_CHOICES
+    ]
+
+    return render(
+        request,
+        "documents/contract_lifecycle/dashboard/index.html",
+        {
+            "summary": summary,
+            "expiring_windows": expiring_windows,
+            "notice_contracts": notice_contracts,
+            "obligation_stats": obligation_stats,
+            "urgent_obligations": urgent_obligations,
+            "exposure_by_currency": exposure_by_currency,
+            "negotiation_metrics": negotiation_metrics,
+            "cycle_metrics": cycle_metrics,
+            "stage_breakdown": stage_breakdown,
+            "today": today,
+        },
+    )
+
+
+class _Echo:
+    def write(self, value):
+        return value
+
+
+@login_required
+def clm_dashboard_export(request):
+    tenant = request.tenant
+    write_audit_log(
+        request.user,
+        tenant,
+        "export",
+        changes={"export": "clm_contracts_csv", "max_rows": MAX_CSV_ROWS},
+        tenant=tenant,
+    )
+
+    qs = (
+        ClmContract.objects.filter(tenant=tenant)
+        .select_related("counterparty", "currency", "org_unit", "owner")
+        .order_by("number")[:MAX_CSV_ROWS]
+    )
+
+    header = [
+        "Number",
+        "Title",
+        "Type",
+        "Direction",
+        "Lifecycle Stage",
+        "Counterparty",
+        "Org Unit",
+        "Owner",
+        "Currency",
+        "Total Contract Value",
+        "Annual Contract Value",
+        "Effective Date",
+        "Expiration Date",
+        "Term Type",
+        "Notice Deadline",
+        "Execution Method",
+        "Envelope Status",
+        "External Envelope ID",
+        "Risk Score",
+        "Risk Tier",
+        "Source Module",
+        "Source Ref",
+    ]
+
+    def _rows():
+        writer = csv.writer(_Echo())
+        yield writer.writerow([csv_safe(h) for h in header])
+        for c in qs.iterator(chunk_size=500):
+            yield writer.writerow(
+                [
+                    csv_safe(c.number),
+                    csv_safe(c.title),
+                    csv_safe(c.get_contract_type_display()),
+                    csv_safe(c.get_direction_display()),
+                    csv_safe(c.get_lifecycle_stage_display()),
+                    csv_safe(c.counterparty.name if c.counterparty_id else ""),
+                    csv_safe(c.org_unit.name if c.org_unit_id else ""),
+                    csv_safe(c.owner.get_full_name() or c.owner.username if c.owner_id else ""),
+                    csv_safe(c.currency.code if c.currency_id else ""),
+                    csv_safe(c.total_contract_value),
+                    csv_safe(c.annual_contract_value),
+                    csv_safe(c.effective_date),
+                    csv_safe(c.expiration_date),
+                    csv_safe(c.get_term_type_display()),
+                    csv_safe(c.notice_deadline),
+                    csv_safe(c.get_execution_method_display()),
+                    csv_safe(c.get_external_envelope_status_display()),
+                    csv_safe(c.external_envelope_id),
+                    csv_safe(c.risk_score),
+                    csv_safe(c.risk_tier),
+                    csv_safe(c.source_module),
+                    csv_safe(c.source_ref_number),
+                ]
+            )
+
+    response = StreamingHttpResponse(_rows(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="clm-contracts-export.csv"'
+    return response
