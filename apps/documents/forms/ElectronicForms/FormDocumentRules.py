@@ -73,10 +73,10 @@ class FormDocumentRuleForm(TenantUniqueMixin, TenantModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         tenant = getattr(self, "tenant", None)
-        self.fields["form"].queryset = ElectronicForm.objects.filter(tenant=tenant).order_by("title")
-        self.fields["template"].queryset = DocumentTemplate.objects.filter(tenant=tenant).order_by("name")
+        self.fields["form"].queryset = ElectronicForm.objects.filter(tenant=tenant).only("id", "number", "title", "version_number").order_by("title")
+        self.fields["template"].queryset = DocumentTemplate.objects.filter(tenant=tenant).only("id", "number", "name", "version").order_by("name")
         self.fields["target_folder"].queryset = DocumentFolder.objects.filter(tenant=tenant).order_by("path", "name")
-        self.fields["target_document"].queryset = Document.objects.filter(tenant=tenant).order_by("-updated_at", "title")
+        self.fields["target_document"].queryset = Document.objects.filter(tenant=tenant).only("id", "number", "title", "current_version_label").order_by("-updated_at", "title")
         self.fields["metadata_schema"].queryset = MetadataSchema.objects.filter(tenant=tenant).order_by("name")
         self.fields["retention_schedule"].queryset = RetentionSchedule.objects.filter(tenant=tenant).order_by("name")
         self.fields["process_definition"].queryset = DocumentProcessDefinition.objects.filter(tenant=tenant).order_by("name")
@@ -90,28 +90,35 @@ class FormDocumentRuleForm(TenantUniqueMixin, TenantModelForm):
                 elif "form-input" not in cls:
                     field.widget.attrs["class"] = (cls + " form-input w-full").strip()
 
-    def _parse_json(self, name, default_val):
+    def _parse_json(self, name, default_val, expected_type):
         raw = self.cleaned_data.get(name)
         if raw in (None, ""):
             return default_val
-        if isinstance(raw, (dict, list)):
+        if isinstance(raw, expected_type):
             return raw
+        if not isinstance(raw, str):
+            label = "object" if expected_type is dict else "array"
+            raise forms.ValidationError(f"Must be a JSON {label}.")
         try:
-            return json.loads(raw)
+            parsed = json.loads(raw)
         except (TypeError, ValueError) as exc:
             raise forms.ValidationError(f"Invalid JSON: {exc}")
+        if not isinstance(parsed, expected_type):
+            label = "object" if expected_type is dict else "array"
+            raise forms.ValidationError(f"Must be a JSON {label}.")
+        return parsed
 
     def clean_condition_json(self):
-        return self._parse_json("condition_json", {})
+        return self._parse_json("condition_json", {}, dict)
 
     def clean_field_mapping_json(self):
-        return self._parse_json("field_mapping_json", {})
+        return self._parse_json("field_mapping_json", {}, dict)
 
     def clean_conditional_sections_json(self):
-        return self._parse_json("conditional_sections_json", [])
+        return self._parse_json("conditional_sections_json", [], list)
 
     def clean_metadata_mapping_json(self):
-        return self._parse_json("metadata_mapping_json", {})
+        return self._parse_json("metadata_mapping_json", {}, dict)
 
     def clean(self):
         cleaned = super().clean()
