@@ -8,11 +8,11 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_clause_list' %}">Clause Library</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>{{ obj.number }}</span>
         </div>
         <h1 class="page-title flex items-center gap-3 flex-wrap">
@@ -112,10 +112,13 @@
                 {% endif %}
             </div>
             <div class="card-body space-y-3">
-                {% if obj.deviation_triggers %}
-                <pre class="rounded bg-slate-50 dark:bg-slate-900 p-3 text-xs font-mono overflow-x-auto">{{ obj.deviation_triggers }}</pre>
+                {% if deviation_triggers_pretty %}
+                <pre class="rounded bg-slate-50 dark:bg-slate-900 p-3 text-xs font-mono overflow-x-auto">{{ deviation_triggers_pretty }}</pre>
                 {% else %}
                 <div class="text-sm text-muted">No deterministic deviation triggers configured.</div>
+                {% endif %}
+                {% if has_numeric_thresholds %}
+                <div class="text-xs text-muted">Note: Preview evaluates preferred text and jurisdiction only; <code>numeric_thresholds</code> rules require contract numeric context.</div>
                 {% endif %}
                 {% if deviation_preview.flags %}
                 <ul class="space-y-1 text-sm">
@@ -204,33 +207,35 @@
             <div class="card-header"><span class="font-semibold">Actions &amp; Governance</span></div>
             <div class="card-body space-y-2">
                 {% if is_clm_admin %}
-                    {% if "pending_approval" in allowed_transitions %}
-                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="submit">
-                        <button type="submit" class="btn btn-outline w-full">Submit for Approval</button>
-                    </form>
-                    {% endif %}
-                    {% if "approved" in allowed_transitions %}
-                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="approve">
-                        <button type="submit" class="btn btn-primary w-full">Approve Clause</button>
-                    </form>
-                    {% endif %}
-                    {% if "deprecated" in allowed_transitions %}
-                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="deprecate">
-                        <button type="submit" class="btn btn-outline w-full">Deprecate Clause</button>
-                    </form>
-                    {% endif %}
-                    {% if "draft" in allowed_transitions %}
-                    <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="reopen">
-                        <button type="submit" class="btn btn-outline w-full">Reopen as Draft</button>
-                    </form>
+                    {% if not obj.is_locked %}
+                        {% if "pending_approval" in allowed_transitions %}
+                        <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="submit">
+                            <button type="submit" class="btn btn-outline w-full">Submit for Approval</button>
+                        </form>
+                        {% endif %}
+                        {% if "approved" in allowed_transitions %}
+                        <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="approve">
+                            <button type="submit" class="btn btn-primary w-full">Approve Clause</button>
+                        </form>
+                        {% endif %}
+                        {% if "deprecated" in allowed_transitions %}
+                        <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="deprecate">
+                            <button type="submit" class="btn btn-outline w-full">Deprecate Clause</button>
+                        </form>
+                        {% endif %}
+                        {% if "draft" in allowed_transitions %}
+                        <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="reopen">
+                            <button type="submit" class="btn btn-outline w-full">Reopen as Draft</button>
+                        </form>
+                        {% endif %}
                     {% endif %}
                     <form method="post" action="{% url 'documents:clm_clause_transition' obj.pk %}">
                         {% csrf_token %}
