@@ -8,7 +8,7 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>CLM Analytics</span>
         </div>
         <h1 class="page-title">Contract Repository &amp; Analytics</h1>
@@ -34,10 +34,12 @@
             <i data-lucide="clipboard-check"></i>
             <span>Obligations</span>
         </a>
-        <a href="{% url 'documents:clm_dashboard_export' %}" class="btn btn-primary">
+        {% if is_clm_admin %}
+        <a href="{% url 'documents:clm_dashboard_export' %}" class="btn btn-primary" title="Exports up to 10,000 tenant contracts">
             <i data-lucide="download"></i>
-            <span>Export CSV</span>
+            <span>Export CSV (max 10k)</span>
         </a>
+        {% endif %}
     </div>
 </div>
 
@@ -150,7 +152,7 @@
         <div class="card-body">
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {% for s in stage_breakdown %}
-                <a href="{% url 'documents:clm_contract_list' %}?lifecycle_stage={{ s.stage }}" class="flex items-center justify-between p-2 rounded border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900">
+                <a href="{% url 'documents:clm_contract_list' %}?lifecycle_stage={{ s.stage|urlencode }}" class="flex items-center justify-between p-2 rounded border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900">
                     <span class="badge {{ s.badge }}">{{ s.label }}</span>
                     <span class="font-mono text-sm font-semibold">{{ s.count }}</span>
                 </a>
