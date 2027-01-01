@@ -241,6 +241,11 @@ class ElectronicFormSubmission(TenantNumbered):
             models.Index(fields=["tenant", "submitted_at"], name="doc_dfsb_tnt_sub_idx"),
             models.Index(fields=["tenant", "offline_client_id"], name="doc_dfsb_tnt_off_idx"),
             models.Index(fields=["tenant", "validation_status"], name="doc_dfsb_tnt_val_idx"),
+            models.Index(fields=["tenant", "form", "ip_address", "created_at"], name="doc_dfsb_tnt_frm_ip_crt_idx"),
+            models.Index(fields=["tenant", "created_at"], name="doc_dfsb_tnt_crt_idx"),
+            models.Index(fields=["tenant", "form", "created_at"], name="doc_dfsb_tnt_frm_crt_idx"),
+            models.Index(fields=["tenant", "form", "status"], name="doc_dfsb_tnt_frm_sts_idx"),
+            models.Index(fields=["tenant", "status", "submitted_at"], name="doc_dfsb_tnt_sts_sub_idx"),
         ]
 
     def __str__(self):
