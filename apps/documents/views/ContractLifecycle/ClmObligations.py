@@ -13,6 +13,7 @@ from apps.documents.models.ContractLifecycle.ClmObligations import ClmObligation
 from apps.documents.services.audit import log_document_event
 from apps.documents.services.contract_lifecycle import (
     ALLOWED_OBLIGATION_TRANSITIONS,
+    contract_deletion_block_reason,
     recompute_contract_risk,
 )
 from apps.documents.views._common import (
@@ -172,15 +173,19 @@ def clm_obligation_create(request):
         form = ClmObligationForm(request.POST, tenant=request.tenant)
         if form.is_valid():
             with transaction.atomic():
+                contract = ClmContract.objects.select_for_update().get(
+                    pk=form.cleaned_data["contract"].pk, tenant=request.tenant
+                )
                 obj = form.save(commit=False)
                 obj.tenant = request.tenant
+                obj.contract = contract
                 obj.save()
-                recompute_contract_risk(obj.contract, save=True)
+                recompute_contract_risk(contract, save=True)
                 write_audit_log(
                     request.user,
                     obj,
                     "create",
-                    changes={"contract": obj.contract.number, "obligation_type": obj.obligation_type},
+                    changes={"contract": contract.number, "obligation_type": obj.obligation_type},
                     tenant=request.tenant,
                 )
             messages.success(request, f"Obligation {obj.number} created.")
@@ -240,22 +245,40 @@ def clm_obligation_edit(request, pk):
     if request.method == "POST":
         form = ClmObligationForm(request.POST, instance=obj, tenant=request.tenant)
         if form.is_valid():
+            new_contract_id = form.cleaned_data["contract"].pk
             with transaction.atomic():
-                updated = form.save()
-                recompute_contract_risk(updated.contract, save=True)
-                if old_contract_id and old_contract_id != updated.contract_id:
-                    old_c = ClmContract.objects.filter(tenant=request.tenant, pk=old_contract_id).first()
-                    if old_c:
-                        recompute_contract_risk(old_c, save=True)
+                lock_ids = sorted({old_contract_id, new_contract_id})
+                locked_contracts = {
+                    c.pk: c
+                    for c in ClmContract.objects.select_for_update()
+                    .filter(tenant=request.tenant, pk__in=lock_ids)
+                    .order_by("pk")
+                }
+                if old_contract_id not in locked_contracts or new_contract_id not in locked_contracts:
+                    messages.error(request, "Linked contract is no longer available.")
+                    return redirect("documents:clm_obligation_list")
+                locked_obj = documents_object(
+                    request,
+                    ClmObligation,
+                    pk,
+                    queryset=ClmObligation.objects.select_for_update().filter(contract_id=old_contract_id),
+                )
+                allowed_fields = list(form.fields.keys())
+                for field_name in allowed_fields:
+                    setattr(locked_obj, field_name, form.cleaned_data[field_name])
+                locked_obj.save(update_fields=[*allowed_fields, "alert_trigger_date", "updated_at"])
+                recompute_contract_risk(locked_contracts[new_contract_id], save=True)
+                if old_contract_id != new_contract_id:
+                    recompute_contract_risk(locked_contracts[old_contract_id], save=True)
                 write_audit_log(
                     request.user,
-                    updated,
+                    locked_obj,
                     "update",
-                    changes={"risk_level": updated.risk_level, "obligation_type": updated.obligation_type},
+                    changes={"risk_level": locked_obj.risk_level, "obligation_type": locked_obj.obligation_type},
                     tenant=request.tenant,
                 )
-            messages.success(request, f"Obligation {updated.number} updated.")
-            return redirect("documents:clm_obligation_detail", pk=updated.pk)
+            messages.success(request, f"Obligation {locked_obj.number} updated.")
+            return redirect("documents:clm_obligation_detail", pk=locked_obj.pk)
     else:
         form = ClmObligationForm(instance=obj, tenant=request.tenant)
 
@@ -275,14 +298,31 @@ def clm_obligation_edit(request, pk):
 @tenant_admin_required
 @require_POST
 def clm_obligation_delete(request, pk):
+    initial_contract_id = (
+        ClmObligation.objects.filter(tenant=request.tenant, pk=pk)
+        .values_list("contract_id", flat=True)
+        .first()
+    )
+    if initial_contract_id is None:
+        documents_object(request, ClmObligation, pk)
     with transaction.atomic():
+        contract = (
+            ClmContract.objects.select_for_update()
+            .filter(tenant=request.tenant, pk=initial_contract_id)
+            .first()
+        )
+        if contract is None:
+            documents_object(request, ClmObligation, pk)
         obj = documents_object(
             request,
             ClmObligation,
             pk,
-            queryset=ClmObligation.objects.select_for_update().select_related("contract"),
+            queryset=ClmObligation.objects.select_for_update().filter(contract_id=contract.pk),
         )
-        contract = obj.contract
+        block_reason = contract_deletion_block_reason(request.tenant, contract)
+        if block_reason:
+            messages.error(request, block_reason)
+            return redirect("documents:clm_obligation_detail", pk=obj.pk)
         number = obj.number
         write_audit_log(request.user, obj, "delete", changes={"number": number}, tenant=request.tenant)
         obj.delete()
@@ -304,12 +344,27 @@ def clm_obligation_transition(request, pk):
         "waived": "waive",
     }
 
+    initial_contract_id = (
+        ClmObligation.objects.filter(tenant=request.tenant, pk=pk)
+        .values_list("contract_id", flat=True)
+        .first()
+    )
+    if initial_contract_id is None:
+        documents_object(request, ClmObligation, pk)
+
     with transaction.atomic():
+        contract = (
+            ClmContract.objects.select_for_update()
+            .filter(tenant=request.tenant, pk=initial_contract_id)
+            .first()
+        )
+        if contract is None:
+            documents_object(request, ClmObligation, pk)
         obj = documents_object(
             request,
             ClmObligation,
             pk,
-            queryset=ClmObligation.objects.select_for_update().select_related("contract"),
+            queryset=ClmObligation.objects.select_for_update().filter(contract_id=contract.pk),
         )
         if not form.is_valid():
             messages.error(request, "Invalid obligation transition request.")
@@ -324,14 +379,17 @@ def clm_obligation_transition(request, pk):
 
         old_status = obj.status
         obj.status = target_status
+        update_fields = ["status", "updated_at"]
         if target_status == "completed":
             obj.completed_at = timezone.now()
             obj.completed_by = request.user
+            update_fields.extend(["completed_at", "completed_by"])
         if evidence_notes:
             obj.evidence_notes = f"{obj.evidence_notes}\n{evidence_notes}".strip() if obj.evidence_notes else evidence_notes
-        obj.save()
+            update_fields.append("evidence_notes")
+        obj.save(update_fields=update_fields)
 
-        recompute_contract_risk(obj.contract, save=True)
+        recompute_contract_risk(contract, save=True)
         audit_verb = verb_map.get(target_status, "transition")
         write_audit_log(
             request.user,
@@ -349,12 +407,12 @@ def clm_obligation_transition(request, pk):
         log_document_event(
             request.tenant,
             doc_event,
-            document=obj.contract.document,
-            version=obj.contract.active_version,
+            document=contract.document,
+            version=contract.active_version,
             actor=request.user,
             request=request,
             details={
-                "contract_number": obj.contract.number,
+                "contract_number": contract.number,
                 "obligation_number": obj.number,
                 "from_status": old_status,
                 "to_status": target_status,
