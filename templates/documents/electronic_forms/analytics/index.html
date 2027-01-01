@@ -16,21 +16,24 @@
         <h1 class="page-title">Form Analytics &amp; Reporting</h1>
     </div>
     <div class="page-actions flex-wrap">
-        <a href="{% url 'documents:electronic_form_submission_export' %}?format=csv&form={{ form_param|urlencode }}" class="btn btn-outline">
+        {% if is_form_admin %}
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=csv&form={{ form_param|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">
             <i data-lucide="download"></i>
             <span>Export CSV</span>
         </a>
-        <a href="{% url 'documents:electronic_form_submission_export' %}?format=json&form={{ form_param|urlencode }}" class="btn btn-outline">
+        <a href="{% url 'documents:electronic_form_submission_export' %}?format=json&form={{ form_param|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}" class="btn btn-outline">
             <i data-lucide="braces"></i>
             <span>Export JSON</span>
         </a>
+        {% endif %}
         <a href="{% url 'documents:electronic_form_list' %}" class="btn btn-outline">All Forms</a>
     </div>
 </div>
 
 <div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
     <strong>Metric Integrity:</strong> Unknown timing and zero-field denominators display as <strong>—</strong> (never fabricated as <code>0</code>). Field completion rates exclude conditionally skipped fields.
-    {% if analytics.sample_capped %}<span class="ml-1">Per-field, drop-off, median, and trend breakdowns sample the latest {{ analytics.sampled_count }} submissions.</span>{% endif %}
+    {% if analytics.conversion_suppressed_by_date %}<span class="ms-1">Conversion % is hidden when a date range is active because form start counters are all-time.</span>{% endif %}
+    {% if analytics.sample_capped %}<span class="ms-1">Per-field and median breakdowns sample the latest {{ analytics.sampled_count }} submissions.</span>{% endif %}
 </div>
 
 <div class="card mb-6">
