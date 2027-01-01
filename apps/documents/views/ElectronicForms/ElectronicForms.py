@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 import json
-from datetime import timedelta
+from datetime import timedelta, timezone as dt_timezone
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -762,7 +762,7 @@ def _handle_intake(request, obj, *, is_kiosk=False):
             except signing.BadSignature:
                 started_at = None
         if started_at is not None and timezone.is_naive(started_at):
-            started_at = timezone.make_aware(started_at, timezone.utc)
+            started_at = timezone.make_aware(started_at, dt_timezone.utc)
         if started_at is not None and started_at > now:
             started_at = None
 
