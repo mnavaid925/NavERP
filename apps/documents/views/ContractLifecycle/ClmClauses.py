@@ -259,7 +259,7 @@ def clm_clause_edit(request, pk):
             "obj": obj,
             "is_edit": True,
             "title": f"Edit {obj.number}",
-            "cancel_url": reverse("documents:clm_clause_detail", pk=obj.pk),
+            "cancel_url": reverse("documents:clm_clause_detail", kwargs={"pk": obj.pk}),
         },
     )
 
@@ -289,9 +289,6 @@ def clm_clause_delete(request, pk):
 def clm_clause_transition(request, pk):
     action = (request.POST.get("action") or "").strip().lower()
     valid_actions = ("submit", "approve", "deprecate", "reopen", "lock", "unlock")
-    if action not in valid_actions:
-        messages.error(request, "Invalid clause action.")
-        return redirect("documents:clm_clause_detail", pk=pk)
 
     with transaction.atomic():
         obj = documents_object(
@@ -300,6 +297,9 @@ def clm_clause_transition(request, pk):
             pk,
             queryset=ClmClause.objects.select_for_update(),
         )
+        if action not in valid_actions:
+            messages.error(request, "Invalid clause action.")
+            return redirect("documents:clm_clause_detail", pk=obj.pk)
         old_status = obj.status
         if action in ("lock", "unlock"):
             new_locked = action == "lock"
