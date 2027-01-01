@@ -3681,6 +3681,19 @@ LIVE_LINKS = {
         "Workflow Step Blueprints": "documents:form_workflow_step_list",
     },
 
+    # 13.16 Contract Lifecycle Management (CLM) — all links point to staff-reachable 200 views (L32).
+    # Live DocuSign/Adobe Sign REST/webhooks, LLM drafting, outbound renewal email schedulers,
+    # Word add-in sync, and unauthenticated public guest signing are NOT active (metadata/local only).
+    "13.16": {
+        "Contract Authoring & Assembly": "documents:clm_clause_list",
+        "Negotiation & Redlining": "documents:clm_negotiation_round_list",
+        "Contract Execution & eSignature": "documents:clm_execution_queue",
+        "Contract Obligation & Compliance": "documents:clm_obligation_list",
+        "Contract Repository & Analytics": "documents:clm_dashboard",
+        # Extra live leaf:
+        "Contract Repository": "documents:clm_contract_list",
+    },
+
 
 
 
