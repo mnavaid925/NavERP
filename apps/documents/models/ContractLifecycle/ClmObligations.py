@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -121,7 +121,9 @@ class ClmObligation(TenantNumbered):
 
     due_date = models.DateField(null=True, blank=True, db_index=True)
     next_review_date = models.DateField(null=True, blank=True)
-    notice_lead_days = models.PositiveIntegerField(default=15)
+    notice_lead_days = models.PositiveIntegerField(
+        default=15, validators=[MaxValueValidator(36500)]
+    )
     alert_trigger_date = models.DateField(null=True, blank=True, editable=False, db_index=True)
 
     sla_metric_target = models.CharField(max_length=120, blank=True, default="")
@@ -207,6 +209,9 @@ class ClmObligation(TenantNumbered):
             models.Index(fields=["tenant", "obligation_type"], name="doc_dobl_tnt_typ_idx"),
             models.Index(fields=["tenant", "owner"], name="doc_dobl_tnt_own_idx"),
             models.Index(fields=["tenant", "risk_level"], name="doc_dobl_tnt_rsk_idx"),
+            models.Index(fields=["tenant", "status", "due_date"], name="doc_dobl_tnt_sts_due_idx"),
+            models.Index(fields=["tenant", "frequency"], name="doc_dobl_tnt_frq_idx"),
+            models.Index(fields=["tenant", "responsible_party"], name="doc_dobl_tnt_rsp_idx"),
         ]
 
     def __str__(self):
