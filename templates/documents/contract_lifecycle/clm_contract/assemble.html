@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Assemble Contract {{ obj.number }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_contract_list' %}">Contracts</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_contract_detail' obj.pk %}">{{ obj.number }}</a>
+            <span>/</span>
+            <span>Assemble</span>
+        </div>
+        <h1 class="page-title">Assemble Contract — {{ obj.number }}</h1>
+    </div>
+    <div class="page-actions">
+        <a href="{{ cancel_url }}" class="btn btn-outline">
+            <i data-lucide="arrow-left"></i>
+            <span>Back to Contract</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Deterministic Assembly:</strong> Uses safe <code>&#123;&#123;token&#125;&#125;</code> regex placeholder replacement against approved clauses and templates. No Django template evaluation (SSTI-safe) and no live AI/LLM generation are used. Default contract tokens (<code>contract_number</code>, <code>contract_title</code>, <code>counterparty_name</code>, <code>governing_law</code>, <code>jurisdiction</code>, <code>effective_date</code>, <code>expiration_date</code>) are supplied automatically.
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 card">
+        <div class="card-header"><span class="font-semibold">Assembly Configuration</span></div>
+        <div class="card-body">
+            <form method="post" novalidate class="space-y-5">
+                {% csrf_token %}
+                {% if form.non_field_errors %}
+                <div class="rounded border border-red-300 bg-red-50 dark:bg-red-950/30 p-3 text-sm text-red-700 dark:text-red-300">
+                    {{ form.non_field_errors }}
+                </div>
+                {% endif %}
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="form-group mb-0 md:col-span-2">
+                        <label class="form-label" for="{{ form.template.id_for_label }}">Base Template (13.1)</label>
+                        {{ form.template }}
+                        {% if form.template.errors %}<div class="form-error">{{ form.template.errors.0 }}</div>{% endif %}
+                    </div>
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="{{ form.clause_tier.id_for_label }}">Clause Fallback Tier</label>
+                        {{ form.clause_tier }}
+                        {% if form.clause_tier.errors %}<div class="form-error">{{ form.clause_tier.errors.0 }}</div>{% endif %}
+                    </div>
+                </div>
+
+                <div class="form-group mb-0">
+                    <label class="form-label" for="{{ form.output_target.id_for_label }}">Output Target</label>
+                    {{ form.output_target }}
+                    {% if form.output_target.errors %}<div class="form-error">{{ form.output_target.errors.0 }}</div>{% endif %}
+                </div>
+
+                <div class="form-group mb-0">
+                    <span class="form-label block mb-2">Approved Clauses ({{ approved_clauses|length }})</span>
+                    {% if approved_clauses %}
+                    <div class="max-h-72 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded p-3 space-y-2">
+                        {% for checkbox in form.clauses %}
+                        <label class="flex items-start gap-2 text-sm cursor-pointer">
+                            {{ checkbox.tag }}
+                            <span>{{ checkbox.choice_label }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-sm text-muted">No approved clauses available yet. Approve clauses in the Clause Library first.</div>
+                    {% endif %}
+                    {% if form.clauses.errors %}<div class="form-error">{{ form.clauses.errors.0 }}</div>{% endif %}
+                </div>
+
+                <div class="form-group mb-0">
+                    <label class="form-label" for="{{ form.tokens_json.id_for_label }}">Custom Tokens (Flat JSON Object)</label>
+                    {{ form.tokens_json }}
+                    <div class="text-xs text-muted mt-1">{{ form.tokens_json.help_text }}</div>
+                    {% if form.tokens_json.errors %}<div class="form-error">{{ form.tokens_json.errors.0 }}</div>{% endif %}
+                </div>
+
+                <div class="form-group mb-0">
+                    <label class="form-label" for="{{ form.assembly_notes.id_for_label }}">Assembly Notes</label>
+                    {{ form.assembly_notes }}
+                    {% if form.assembly_notes.errors %}<div class="form-error">{{ form.assembly_notes.errors.0 }}</div>{% endif %}
+                </div>
+
+                <div class="flex justify-end gap-2">
+                    <a href="{{ cancel_url }}" class="btn btn-outline">Cancel</a>
+                    <button type="submit" class="btn btn-primary">Assemble Contract</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Current Snapshot ({{ existing_selection|length }})</span></div>
+            <div class="card-body">
+                {% if existing_selection %}
+                <ul class="space-y-2 text-sm">
+                    {% for item in existing_selection %}
+                    <li class="border-b border-slate-100 dark:border-slate-800 pb-2 last:border-b-0">
+                        <div class="font-medium">{{ item.title }}</div>
+                        <div class="text-xs text-muted font-mono">{{ item.code }} · v{{ item.version }} · {{ item.tier }}</div>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <div class="text-sm text-muted">No prior assembled snapshot on this contract.</div>
+                {% endif %}
+            </div>
+        </div>
+        {% if assembled_preview %}
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Preview Output</span></div>
+            <div class="card-body">
+                <pre class="whitespace-pre-wrap text-xs font-mono max-h-96 overflow-y-auto">{{ assembled_preview.assembled_text }}</pre>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
