@@ -33,7 +33,7 @@
     </div>
 </div>
 
-<div id="ef-builder-status" class="hidden mb-4 rounded-lg border px-4 py-3 text-sm"></div>
+<div id="ef-builder-status" role="status" aria-live="polite" class="hidden mb-4 rounded-lg border px-4 py-3 text-sm"></div>
 
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
     <div class="lg:col-span-3 space-y-4">
@@ -79,19 +79,22 @@
         </div>
 
         <div class="card">
-            <div class="card-header"><span class="font-semibold">Raw Schema JSON (Read / Inspect)</span></div>
+            <div class="card-header">
+                <span class="font-semibold">Raw Schema JSON</span>
+                <button type="button" id="ef-load-json-btn" class="btn btn-outline btn-sm">Load JSON into Canvas</button>
+            </div>
             <div class="card-body">
-                <textarea id="ef-schema-json" rows="8" class="form-textarea w-full font-mono text-xs">{{ schema_json_str }}</textarea>
+                <textarea id="ef-schema-json" rows="8" aria-label="Raw schema JSON" class="form-textarea w-full font-mono text-xs">{{ schema_json_str }}</textarea>
             </div>
         </div>
     </div>
 </div>
 
-{% csrf_token %}
+<span id="ef-csrf" hidden>{% csrf_token %}</span>
 <script>
 (function () {
     const saveUrl = "{% url 'documents:electronic_form_builder_save' obj.pk %}";
-    const fieldTypes = [{% for ft in field_types %}"{{ ft }}"{% if not forloop.last %}, {% endif %}{% endfor %}];
+    const fieldTypes = [{% for ft in field_types %}"{{ ft|escapejs }}"{% if not forloop.last %}, {% endif %}{% endfor %}];
     const canvas = document.getElementById("ef-canvas");
     const emptyMsg = document.getElementById("ef-empty-canvas");
     const countLabel = document.getElementById("ef-field-count");
@@ -99,11 +102,18 @@
     const logicArea = document.getElementById("ef-logic-json");
     const themeArea = document.getElementById("ef-theme-json");
     const statusBox = document.getElementById("ef-builder-status");
+    const loadJsonBtn = document.getElementById("ef-load-json-btn");
 
     let fields = [];
+    let schemaWrapper = null;
     try {
         const parsed = JSON.parse(schemaArea.value || "[]");
-        fields = Array.isArray(parsed) ? parsed : (parsed.fields || []);
+        if (Array.isArray(parsed)) {
+            fields = parsed;
+        } else if (parsed && typeof parsed === "object") {
+            schemaWrapper = parsed;
+            fields = Array.isArray(parsed.fields) ? parsed.fields : [];
+        }
     } catch (e) {
         fields = [];
     }
@@ -111,7 +121,12 @@
 
     function syncTextarea() {
         fields.forEach((f, idx) => { f.order = (idx + 1) * 10; });
-        schemaArea.value = JSON.stringify(fields, null, 2);
+        if (schemaWrapper) {
+            schemaWrapper.fields = fields;
+            schemaArea.value = JSON.stringify(schemaWrapper, null, 2);
+        } else {
+            schemaArea.value = JSON.stringify(fields, null, 2);
+        }
         countLabel.textContent = fields.length + (fields.length === 1 ? " field" : " fields");
         emptyMsg.classList.toggle("hidden", fields.length > 0);
     }
@@ -119,17 +134,37 @@
     function showStatus(ok, msg) {
         statusBox.className = "mb-4 rounded-lg border px-4 py-3 text-sm " + (
             ok
-                ? "border-green-300 bg-green-50 text-green-900 dark:bg-green-950/30 dark:text-green-200"
-                : "border-red-300 bg-red-50 text-red-900 dark:bg-red-950/30 dark:text-red-200"
+                ? "border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-950/30 text-green-900 dark:text-green-200"
+                : "border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 text-red-900 dark:text-red-200"
         );
         statusBox.textContent = msg;
+    }
+
+    function loadFromJsonArea() {
+        try {
+            const parsed = JSON.parse(schemaArea.value || "[]");
+            if (Array.isArray(parsed)) {
+                schemaWrapper = null;
+                fields = parsed;
+            } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.fields)) {
+                schemaWrapper = parsed;
+                fields = parsed.fields;
+            } else {
+                showStatus(false, "Schema JSON must be an array of fields or an object with a 'fields' array.");
+                return;
+            }
+            render();
+            showStatus(true, "Loaded " + fields.length + " field(s) from JSON into canvas.");
+        } catch (err) {
+            showStatus(false, "Invalid schema JSON: " + err.message);
+        }
     }
 
     function render() {
         canvas.innerHTML = "";
         fields.forEach((f, idx) => {
             const row = document.createElement("div");
-            row.className = "rounded-lg border border-slate-200 dark:border-slate-700 p-3 bg-white dark:bg-slate-900 flex flex-col gap-2 cursor-move";
+            row.className = "rounded-lg border border-slate-200 dark:border-slate-700 p-3 bg-white dark:bg-slate-900 flex flex-col gap-2";
             row.draggable = true;
             row.addEventListener("dragstart", () => { dragIndex = idx; });
             row.addEventListener("dragover", (e) => { e.preventDefault(); });
@@ -143,22 +178,62 @@
             });
 
             const grid = document.createElement("div");
-            grid.className = "grid grid-cols-1 md:grid-cols-5 gap-2 items-center";
+            grid.className = "grid grid-cols-1 md:grid-cols-6 gap-2 items-center";
+
+            const handleWrap = document.createElement("div");
+            handleWrap.className = "flex items-center gap-1";
+            const dragHandle = document.createElement("span");
+            dragHandle.className = "cursor-move text-xs text-muted px-1 select-none";
+            dragHandle.setAttribute("aria-hidden", "true");
+            dragHandle.title = "Drag to reorder";
+            dragHandle.textContent = "::";
+
+            const upBtn = document.createElement("button");
+            upBtn.type = "button";
+            upBtn.className = "btn btn-outline btn-sm";
+            upBtn.textContent = "Up";
+            upBtn.disabled = idx === 0;
+            upBtn.setAttribute("aria-label", "Move field " + (f.key || idx + 1) + " up");
+            upBtn.addEventListener("click", () => {
+                if (idx <= 0) return;
+                const moved = fields.splice(idx, 1)[0];
+                fields.splice(idx - 1, 0, moved);
+                render();
+            });
+
+            const downBtn = document.createElement("button");
+            downBtn.type = "button";
+            downBtn.className = "btn btn-outline btn-sm";
+            downBtn.textContent = "Down";
+            downBtn.disabled = idx === fields.length - 1;
+            downBtn.setAttribute("aria-label", "Move field " + (f.key || idx + 1) + " down");
+            downBtn.addEventListener("click", () => {
+                if (idx >= fields.length - 1) return;
+                const moved = fields.splice(idx, 1)[0];
+                fields.splice(idx + 1, 0, moved);
+                render();
+            });
+            handleWrap.appendChild(dragHandle);
+            handleWrap.appendChild(upBtn);
+            handleWrap.appendChild(downBtn);
 
             const keyIn = document.createElement("input");
             keyIn.className = "form-input text-xs font-mono";
             keyIn.placeholder = "field_key";
+            keyIn.setAttribute("aria-label", "Field key for item " + (idx + 1));
             keyIn.value = f.key || "";
             keyIn.addEventListener("input", () => { f.key = keyIn.value.trim(); syncTextarea(); });
 
             const labelIn = document.createElement("input");
             labelIn.className = "form-input text-xs";
             labelIn.placeholder = "Field Label";
+            labelIn.setAttribute("aria-label", "Field label for item " + (idx + 1));
             labelIn.value = f.label || "";
             labelIn.addEventListener("input", () => { f.label = labelIn.value; syncTextarea(); });
 
             const typeSel = document.createElement("select");
             typeSel.className = "form-select text-xs";
+            typeSel.setAttribute("aria-label", "Field type for item " + (idx + 1));
             fieldTypes.forEach((t) => {
                 const opt = document.createElement("option");
                 opt.value = t;
@@ -172,6 +247,7 @@
             pageIn.type = "number";
             pageIn.min = "1";
             pageIn.className = "form-input text-xs";
+            pageIn.setAttribute("aria-label", "Page number for item " + (idx + 1));
             pageIn.value = f.page || 1;
             pageIn.title = "Page number";
             pageIn.addEventListener("input", () => { f.page = Math.max(1, parseInt(pageIn.value, 10) || 1); syncTextarea(); });
@@ -183,6 +259,7 @@
             reqWrap.className = "inline-flex items-center gap-1 text-xs cursor-pointer";
             const reqCb = document.createElement("input");
             reqCb.type = "checkbox";
+            reqCb.setAttribute("aria-label", "Required for item " + (idx + 1));
             reqCb.checked = !!f.required;
             reqCb.addEventListener("change", () => { f.required = reqCb.checked; syncTextarea(); });
             const reqTxt = document.createElement("span");
@@ -192,13 +269,15 @@
 
             const delBtn = document.createElement("button");
             delBtn.type = "button";
-            delBtn.className = "btn btn-outline text-xs text-danger";
+            delBtn.className = "btn btn-outline btn-sm text-danger";
+            delBtn.setAttribute("aria-label", "Remove field " + (f.key || idx + 1));
             delBtn.textContent = "Remove";
             delBtn.addEventListener("click", () => { fields.splice(idx, 1); render(); });
 
             controls.appendChild(reqWrap);
             controls.appendChild(delBtn);
 
+            grid.appendChild(handleWrap);
             grid.appendChild(keyIn);
             grid.appendChild(labelIn);
             grid.appendChild(typeSel);
@@ -209,6 +288,11 @@
         });
         syncTextarea();
     }
+
+    if (loadJsonBtn) {
+        loadJsonBtn.addEventListener("click", loadFromJsonArea);
+    }
+    schemaArea.addEventListener("change", loadFromJsonArea);
 
     document.querySelectorAll(".ef-add-field").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -230,7 +314,7 @@
     });
 
     document.getElementById("ef-save-btn").addEventListener("click", async () => {
-        const csrfInput = document.querySelector("input[name='csrfmiddlewaretoken']");
+        const csrfInput = document.querySelector("#ef-csrf input[name='csrfmiddlewaretoken']");
         let schemaPayload, logicPayload, themePayload;
         try {
             schemaPayload = JSON.parse(schemaArea.value || "[]");
@@ -253,6 +337,11 @@
                     theme_config_json: themePayload
                 })
             });
+            const ctype = resp.headers.get("content-type") || "";
+            if (!ctype.includes("application/json")) {
+                showStatus(false, "Save failed (HTTP " + resp.status + "). Please verify your session and permissions.");
+                return;
+            }
             const data = await resp.json();
             if (resp.ok && data.ok) {
                 showStatus(true, "Saved " + data.field_count + " field(s) and " + data.rule_count + " logic rule(s).");
