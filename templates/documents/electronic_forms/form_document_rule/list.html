@@ -27,7 +27,7 @@
 </div>
 
 <div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
-    <strong>Safe Merge &amp; Format Notice:</strong> Rules populate <code>{{token}}</code> placeholders via safe regex replacement (HTML-escaped when outputting HTML — no template engine evaluation). Supported output formats are HTML, Markdown, plain text, and JSON snapshots (no binary PDF/DOCX renderer is installed).
+    <strong>Safe Merge &amp; Format Notice:</strong> Rules populate <code>{% verbatim %}{{token}}{% endverbatim %}</code> placeholders via safe regex replacement (HTML-escaped when outputting HTML — no template engine evaluation). Supported output formats are HTML, Markdown, plain text, and JSON snapshots (no binary PDF/DOCX renderer is installed).
 </div>
 
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -142,12 +142,12 @@
                     <td>{% if item.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %}</td>
                     <td>
                         <div class="table-actions">
-                            <a href="{% url 'documents:form_document_rule_detail' item.pk %}" class="btn btn-icon" title="View"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:form_document_rule_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
                             {% if user.is_superuser or user.is_tenant_admin %}
-                            <a href="{% url 'documents:form_document_rule_edit' item.pk %}" class="btn btn-icon" title="Edit"><i data-lucide="pencil"></i></a>
-                            <form method="post" action="{% url 'documents:form_document_rule_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete rule {{ item.number }}?');">
+                            <a href="{% url 'documents:form_document_rule_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            <form method="post" action="{% url 'documents:form_document_rule_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete rule {{ item.number|escapejs }}?');">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-icon text-danger" title="Delete"><i data-lucide="trash-2"></i></button>
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
                             </form>
                             {% endif %}
                         </div>
@@ -159,15 +159,13 @@
     </div>
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="pagination">
-        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-        <div class="flex gap-2">
-            {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&trigger_event={{ trigger_event|urlencode }}&output_mode={{ output_mode|urlencode }}&output_format={{ output_format|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Prev</a>
-            {% endif %}
-            {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&trigger_event={{ trigger_event|urlencode }}&output_mode={{ output_mode|urlencode }}&output_format={{ output_format|urlencode }}&is_active={{ is_active|urlencode }}" class="btn btn-outline">Next</a>
-            {% endif %}
-        </div>
+        <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&trigger_event={{ trigger_event|urlencode }}&output_mode={{ output_mode|urlencode }}&output_format={{ output_format|urlencode }}&is_active={{ is_active|urlencode }}">Prev</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&trigger_event={{ trigger_event|urlencode }}&output_mode={{ output_mode|urlencode }}&output_format={{ output_format|urlencode }}&is_active={{ is_active|urlencode }}">Next</a>
+        {% endif %}
     </div>
     {% endif %}
     {% else %}
