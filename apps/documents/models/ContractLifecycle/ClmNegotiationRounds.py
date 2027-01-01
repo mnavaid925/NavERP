@@ -174,7 +174,6 @@ class ClmNegotiationRound(TenantNumbered):
             models.UniqueConstraint(fields=["tenant", "contract", "round_number"], name="doc_dred_tnt_ctr_rnd_uniq"),
         ]
         indexes = [
-            models.Index(fields=["tenant", "contract"], name="doc_dred_tnt_ctr_idx"),
             models.Index(fields=["tenant", "status"], name="doc_dred_tnt_sts_idx"),
             models.Index(fields=["tenant", "party_turn"], name="doc_dred_tnt_trn_idx"),
             models.Index(fields=["tenant", "deviation_risk"], name="doc_dred_tnt_rsk_idx"),
@@ -234,17 +233,34 @@ class ClmNegotiationRound(TenantNumbered):
                 if fk_obj is not None and getattr(fk_obj, "tenant_id", None) != self.tenant_id:
                     errors[fk_name] = "Selected record belongs to another workspace."
 
-        if self.contract_id and self.contract.document_id:
+        doc_linked_fks = ("base_version", "revised_version", "share", "approval_workflow", "review_comment")
+        if self.contract_id:
             doc_id = self.contract.document_id
-            for fk_name in ("base_version", "revised_version", "share", "approval_workflow", "review_comment"):
+            for fk_name in doc_linked_fks:
                 fk_obj = getattr(self, fk_name, None) if getattr(self, f"{fk_name}_id", None) else None
-                if fk_obj is not None and getattr(fk_obj, "document_id", None) != doc_id:
-                    errors[fk_name] = f"Linked {fk_name.replace('_', ' ')} must belong to the contract's DMS document."
+                if fk_obj is not None:
+                    if not doc_id:
+                        errors[fk_name] = (
+                            f"Link a DMS document to the contract before attaching a {fk_name.replace('_', ' ')}."
+                        )
+                    elif getattr(fk_obj, "document_id", None) != doc_id:
+                        errors[fk_name] = (
+                            f"Linked {fk_name.replace('_', ' ')} must belong to the contract's DMS document."
+                        )
+        if (
+            self.base_version_id
+            and self.revised_version_id
+            and self.base_version.document_id != self.revised_version.document_id
+        ):
+            errors["revised_version"] = "Base version and revised version must belong to the same document."
 
         if errors:
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        diff_inputs = {"baseline_text", "proposed_text", "base_version", "revised_version", "diff_summary"}
+        recompute_diff = update_fields is None or bool(diff_inputs.intersection(update_fields))
         if not self.round_number and self.tenant_id and self.contract_id:
             from apps.documents.models.ContractLifecycle.ClmContracts import ClmContract
 
@@ -259,11 +275,13 @@ class ClmNegotiationRound(TenantNumbered):
                     or 0
                 )
                 self.round_number = max_round + 1
-                baseline_src, proposed_src = self._effective_texts()
-                self.diff_summary = compute_redline_diff(baseline_src, proposed_src)["diff_text"]
+                if recompute_diff:
+                    baseline_src, proposed_src = self._effective_texts()
+                    self.diff_summary = compute_redline_diff(baseline_src, proposed_src)["diff_text"]
                 self.turnaround_hours = compute_turnaround_hours(self.opened_at, self.responded_at)
                 return super().save(*args, **kwargs)
-        baseline_src, proposed_src = self._effective_texts()
-        self.diff_summary = compute_redline_diff(baseline_src, proposed_src)["diff_text"]
+        if recompute_diff:
+            baseline_src, proposed_src = self._effective_texts()
+            self.diff_summary = compute_redline_diff(baseline_src, proposed_src)["diff_text"]
         self.turnaround_hours = compute_turnaround_hours(self.opened_at, self.responded_at)
         return super().save(*args, **kwargs)
