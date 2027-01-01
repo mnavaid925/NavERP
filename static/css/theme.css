@@ -400,6 +400,7 @@ html:not([data-preloader="on"]) #preloader { display: none; }
 /* ----- Utility helpers (L13: define once, with dark variants) -------------- */
 .text-muted  { color: var(--text-muted) !important; }
 .text-brand  { color: var(--brand-700) !important; }
+html.dark .text-brand { color: #93c5fd !important; }
 .text-danger { color: var(--bad) !important; }
 .text-red    { color: var(--bad) !important; }
 .text-ok     { color: var(--ok) !important; }
