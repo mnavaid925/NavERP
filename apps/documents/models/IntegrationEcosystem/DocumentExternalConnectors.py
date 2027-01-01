@@ -36,6 +36,8 @@ class DocumentExternalConnector(TenantNumbered):
         ("google_drive", "Google Drive"),
         ("dropbox", "Dropbox Business"),
         ("box", "Box Content Cloud"),
+        ("docusign", "DocuSign eSignature"),
+        ("adobe_sign", "Adobe Acrobat Sign"),
         ("custom_rest", "Custom REST / GraphQL"),
     )
 
