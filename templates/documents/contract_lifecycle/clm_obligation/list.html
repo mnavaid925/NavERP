@@ -8,9 +8,9 @@
     <div>
         <div class="breadcrumb">
             <a href="{% url 'documents:document_list' %}">Documents</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
-            <span>/</span>
+            <span class="sep">/</span>
             <span>Obligations</span>
         </div>
         <h1 class="page-title">Contract Obligations &amp; Compliance</h1>
@@ -177,7 +177,7 @@
                     <th>Exposure</th>
                     <th>Risk</th>
                     <th>Status</th>
-                    <th>Actions</th>
+                    <th class="th-actions">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -202,7 +202,9 @@
                     <td>
                         <div class="table-actions">
                             <a href="{% url 'documents:clm_obligation_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
+                            {% if item.status != "completed" and item.status != "waived" and item.status != "superseded" %}
                             <a href="{% url 'documents:clm_obligation_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            {% endif %}
                             {% if is_clm_admin %}
                             <form method="post" action="{% url 'documents:clm_obligation_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete obligation {{ item.number|escapejs }}?');">
                                 {% csrf_token %}
@@ -221,13 +223,13 @@
         {% if page_obj.has_previous %}
         <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_param %}&amp;contract={{ contract_param|urlencode }}{% endif %}{% if obligation_type %}&amp;obligation_type={{ obligation_type|urlencode }}{% endif %}{% if responsible_party %}&amp;responsible_party={{ responsible_party|urlencode }}{% endif %}{% if frequency %}&amp;frequency={{ frequency|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if due_window %}&amp;due_window={{ due_window|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Prev</span>
         {% endif %}
         <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
         {% if page_obj.has_next %}
         <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_param %}&amp;contract={{ contract_param|urlencode }}{% endif %}{% if obligation_type %}&amp;obligation_type={{ obligation_type|urlencode }}{% endif %}{% if responsible_party %}&amp;responsible_party={{ responsible_party|urlencode }}{% endif %}{% if frequency %}&amp;frequency={{ frequency|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if due_window %}&amp;due_window={{ due_window|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
         {% else %}
-        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none" aria-disabled="true">Next</span>
         {% endif %}
     </div>
     {% endif %}
