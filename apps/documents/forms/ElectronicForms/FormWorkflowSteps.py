@@ -65,14 +65,16 @@ class FormWorkflowStepForm(TenantUniqueMixin, TenantModelForm):
         tenant = getattr(self, "tenant", None)
         user_qs = User.objects.filter(tenant=tenant).order_by("username")
         role_qs = Role.objects.filter(tenant=tenant).order_by("name")
-        self.fields["form"].queryset = ElectronicForm.objects.filter(tenant=tenant).order_by("title")
+        self.fields["form"].queryset = ElectronicForm.objects.filter(tenant=tenant).only("id", "number", "title", "version_number").order_by("title")
         self.fields["assignee_user"].queryset = user_qs
         self.fields["escalation_user"].queryset = user_qs
         self.fields["assignee_role"].queryset = role_qs
         self.fields["escalation_role"].queryset = role_qs
         self.fields["assignee_org_unit"].queryset = OrgUnit.objects.filter(tenant=tenant).order_by("name")
         self.fields["notification_template"].queryset = NotificationTemplate.objects.filter(tenant=tenant).order_by("name")
-        self.fields["notification_rule"].queryset = NotificationRule.objects.filter(tenant=tenant).order_by("name")
+        self.fields["notification_rule"].queryset = (
+            NotificationRule.objects.filter(tenant=tenant).select_related("channel").order_by("name")
+        )
 
         for fname, field in self.fields.items():
             if not isinstance(field.widget, (forms.CheckboxInput, forms.Textarea)):
@@ -86,12 +88,17 @@ class FormWorkflowStepForm(TenantUniqueMixin, TenantModelForm):
         raw = self.cleaned_data.get("condition_json")
         if raw in (None, ""):
             return {}
-        if isinstance(raw, (dict, list)):
+        if isinstance(raw, dict):
             return raw
+        if not isinstance(raw, str):
+            raise forms.ValidationError("Condition JSON must be a JSON object.")
         try:
-            return json.loads(raw)
+            parsed = json.loads(raw)
         except (TypeError, ValueError) as exc:
             raise forms.ValidationError(f"Invalid JSON: {exc}")
+        if not isinstance(parsed, dict):
+            raise forms.ValidationError("Condition JSON must be a JSON object.")
+        return parsed
 
     def clean(self):
         cleaned = super().clean()
