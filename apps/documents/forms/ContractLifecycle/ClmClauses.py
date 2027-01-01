@@ -2,6 +2,7 @@ from django import forms
 
 from apps.accounts.models import Role
 from apps.documents.forms._common import TenantModelForm, TenantUniqueMixin, reject_foreign
+from apps.documents.forms.ContractLifecycle.ClmContracts import _set_capped_choices
 from apps.documents.models.ContractLifecycle.ClmClauses import ClmClause
 from apps.documents.models.DocumentAuthoring.TemplateSections import TemplateSection
 from apps.documents.services.contract_lifecycle import (
@@ -80,12 +81,26 @@ class ClmClauseForm(TenantUniqueMixin, TenantModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         tenant = self.tenant
-        parent_qs = ClmClause.objects.filter(tenant=tenant).order_by("code")
-        if self.instance and self.instance.pk:
-            parent_qs = parent_qs.exclude(pk=self.instance.pk)
-        self.fields["parent_clause"].queryset = parent_qs
-        self.fields["template_section"].queryset = TemplateSection.objects.filter(tenant=tenant).order_by("title")
-        self.fields["escalation_role"].queryset = Role.objects.filter(tenant=tenant).order_by("name")
+        inst = self.instance if self.instance and self.instance.pk else None
+
+        parent_qs = ClmClause.objects.filter(tenant=tenant).only(
+            "id", "number", "code", "title", "tenant_id"
+        ).order_by("code")
+        if inst is not None:
+            parent_qs = parent_qs.exclude(pk=inst.pk)
+        _set_capped_choices(self.fields["parent_clause"], parent_qs, current_id=inst.parent_clause_id if inst else None)
+
+        sections_qs = (
+            TemplateSection.objects.filter(tenant=tenant)
+            .select_related("template")
+            .only("id", "number", "title", "template_id", "template__name", "tenant_id")
+            .order_by("title")
+        )
+        _set_capped_choices(self.fields["template_section"], sections_qs, current_id=inst.template_section_id if inst else None)
+
+        self.fields["escalation_role"].queryset = Role.objects.filter(tenant=tenant).only(
+            "id", "name", "tenant_id"
+        ).order_by("name")
 
     def clean_code(self):
         code = (self.cleaned_data.get("code") or "").strip().upper()
