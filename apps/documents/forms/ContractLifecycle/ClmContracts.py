@@ -23,6 +23,29 @@ from apps.documents.services.contract_lifecycle import (
 )
 
 
+def _set_capped_choices(field, qs, *, current_id=None, rows=None, limit=200):
+    """Set bounded dropdown choices without slicing field.queryset (preserves POST .get())."""
+    field.queryset = qs
+    if rows is None:
+        rows = list(qs[:limit])
+        if current_id and all(r.pk != current_id for r in rows):
+            current = qs.filter(pk=current_id).first()
+            if current is not None:
+                rows.insert(0, current)
+    prefix = [("", field.empty_label)] if field.empty_label is not None else []
+    field.choices = prefix + [(r.pk, str(r)) for r in rows]
+
+
+def _load_capped_rows(qs, *, current_ids=(), limit=200):
+    rows = list(qs[:limit])
+    seen = {r.pk for r in rows}
+    missing = [cid for cid in current_ids if cid and cid not in seen]
+    if missing:
+        for obj in qs.filter(pk__in=missing):
+            rows.insert(0, obj)
+    return rows
+
+
 class ClmContractForm(TenantUniqueMixin, TenantModelForm):
     """Create/edit form for CLM contracts (workflow stage, envelope status, derived/system fields excluded)."""
 
@@ -124,34 +147,72 @@ class ClmContractForm(TenantUniqueMixin, TenantModelForm):
         self.can_edit_esign_connector = can_edit_esign_connector
         super().__init__(*args, **kwargs)
         tenant = self.tenant
-        parent_qs = ClmContract.objects.filter(tenant=tenant).order_by("number")
-        if self.instance and self.instance.pk:
-            parent_qs = parent_qs.exclude(pk=self.instance.pk)
-        self.fields["parent_contract"].queryset = parent_qs
-        docs_qs = Document.objects.filter(tenant=tenant).order_by("number")
-        self.fields["document"].queryset = docs_qs
-        self.fields["certificate_document"].queryset = docs_qs
-        self.fields["active_version"].queryset = DocumentVersion.objects.filter(tenant=tenant).select_related("document").order_by("-created_at")
-        self.fields["template"].queryset = DocumentTemplate.objects.filter(tenant=tenant).order_by("name")
-        self.fields["draft"].queryset = DocumentDraft.objects.filter(tenant=tenant).order_by("-updated_at")
-        self.fields["intake_submission"].queryset = ElectronicFormSubmission.objects.filter(tenant=tenant).order_by("-created_at")
-        self.fields["approval_workflow"].queryset = DocumentApprovalWorkflow.objects.filter(tenant=tenant).order_by("-created_at")
+        inst = self.instance if self.instance and self.instance.pk else None
+
+        parent_qs = ClmContract.objects.filter(tenant=tenant).only("id", "number", "title", "tenant_id").order_by("number")
+        if inst is not None:
+            parent_qs = parent_qs.exclude(pk=inst.pk)
+        _set_capped_choices(self.fields["parent_contract"], parent_qs, current_id=inst.parent_contract_id if inst else None)
+
+        docs_qs = Document.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "current_version_label", "tenant_id"
+        ).order_by("number")
+        doc_rows = _load_capped_rows(
+            docs_qs,
+            current_ids=(inst.document_id if inst else None, inst.certificate_document_id if inst else None),
+        )
+        _set_capped_choices(self.fields["document"], docs_qs, rows=doc_rows)
+        _set_capped_choices(self.fields["certificate_document"], docs_qs, rows=doc_rows)
+
+        versions_qs = (
+            DocumentVersion.objects.filter(tenant=tenant)
+            .select_related("document")
+            .only("id", "number", "version_label", "document_id", "document__number", "tenant_id")
+            .order_by("-created_at")
+        )
+        _set_capped_choices(self.fields["active_version"], versions_qs, current_id=inst.active_version_id if inst else None)
+
+        tpl_qs = DocumentTemplate.objects.filter(tenant=tenant).only(
+            "id", "number", "name", "version", "tenant_id"
+        ).order_by("name")
+        _set_capped_choices(self.fields["template"], tpl_qs, current_id=inst.template_id if inst else None)
+
+        draft_qs = DocumentDraft.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "draft_version", "tenant_id"
+        ).order_by("-updated_at")
+        _set_capped_choices(self.fields["draft"], draft_qs, current_id=inst.draft_id if inst else None)
+
+        intake_qs = (
+            ElectronicFormSubmission.objects.filter(tenant=tenant)
+            .select_related("form")
+            .only("id", "number", "status", "form_id", "form__number", "tenant_id")
+            .order_by("-created_at")
+        )
+        _set_capped_choices(self.fields["intake_submission"], intake_qs, current_id=inst.intake_submission_id if inst else None)
+
+        wf_qs = DocumentApprovalWorkflow.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "status", "document_id", "tenant_id"
+        ).order_by("-created_at")
+        _set_capped_choices(self.fields["approval_workflow"], wf_qs, current_id=inst.approval_workflow_id if inst else None)
+
         if self.can_edit_esign_connector:
-            self.fields["esign_connector"].queryset = DocumentExternalConnector.objects.filter(
+            conn_qs = DocumentExternalConnector.objects.filter(
                 tenant=tenant, connector_family="esignature"
-            ).order_by("name")
+            ).only("id", "number", "name", "connector_family", "tenant_id").order_by("name")
+            _set_capped_choices(self.fields["esign_connector"], conn_qs, current_id=inst.esign_connector_id if inst else None)
         else:
             self.fields.pop("esign_connector", None)
-        self.fields["counterparty"].queryset = Party.objects.filter(tenant=tenant).order_by("name")
-        self.fields["org_unit"].queryset = OrgUnit.objects.filter(tenant=tenant).order_by("name")
-        self.fields["legal_counsel"].queryset = User.objects.filter(tenant=tenant, is_active=True).order_by("username")
-        self.fields["payment_term"].queryset = PaymentTerm.objects.filter(tenant=tenant).order_by("name")
+
+        self.fields["counterparty"].queryset = Party.objects.filter(tenant=tenant).only("id", "name", "tenant_id").order_by("name")
+        self.fields["org_unit"].queryset = OrgUnit.objects.filter(tenant=tenant).only("id", "name", "tenant_id").order_by("name")
+        self.fields["legal_counsel"].queryset = User.objects.filter(tenant=tenant, is_active=True).only("id", "email", "tenant_id").order_by("username")
+        self.fields["payment_term"].queryset = PaymentTerm.objects.filter(tenant=tenant).only("id", "name", "tenant_id").order_by("name")
 
         # Global Currency (no tenant field): keep active choices plus current instance selection on edit.
         curr_filter = Q(is_active=True)
         if self.instance and self.instance.currency_id:
             curr_filter |= Q(pk=self.instance.currency_id)
-        self.fields["currency"].queryset = Currency.objects.filter(curr_filter).order_by("code")
+        self.fields["currency"].queryset = Currency.objects.filter(curr_filter).only("id", "code").order_by("code")
 
     def clean_external_signing_url(self):
         return validate_safe_http_url(self.cleaned_data.get("external_signing_url") or "")
@@ -252,10 +313,10 @@ class ClmContractAssembleForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["template"].queryset = DocumentTemplate.objects.filter(
             tenant=tenant, is_active=True
-        ).order_by("name")
+        ).only("id", "number", "name", "version", "tenant_id").order_by("name")
         self.fields["clauses"].queryset = ClmClause.objects.filter(
             tenant=tenant, status="approved"
-        ).order_by("category", "code")
+        ).only("id", "number", "code", "title", "tenant_id").order_by("category", "code")
 
     def clean_tokens_json(self):
         raw = (self.cleaned_data.get("tokens_json") or "").strip()
@@ -334,13 +395,18 @@ class ClmContractEnvelopeForm(TenantUniqueMixin, TenantModelForm):
         )
         super().__init__(*args, **kwargs)
         tenant = self.tenant
+        inst = self.instance if self.instance and self.instance.pk else None
         if self.can_edit_esign_connector:
-            self.fields["esign_connector"].queryset = DocumentExternalConnector.objects.filter(
+            conn_qs = DocumentExternalConnector.objects.filter(
                 tenant=tenant, connector_family="esignature"
-            ).order_by("name")
+            ).only("id", "number", "name", "connector_family", "tenant_id").order_by("name")
+            _set_capped_choices(self.fields["esign_connector"], conn_qs, current_id=inst.esign_connector_id if inst else None)
         else:
             self.fields.pop("esign_connector", None)
-        self.fields["certificate_document"].queryset = Document.objects.filter(tenant=tenant).order_by("number")
+        docs_qs = Document.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "current_version_label", "tenant_id"
+        ).order_by("number")
+        _set_capped_choices(self.fields["certificate_document"], docs_qs, current_id=inst.certificate_document_id if inst else None)
 
     def clean_external_signing_url(self):
         return validate_safe_http_url(self.cleaned_data.get("external_signing_url") or "")
