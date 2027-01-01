@@ -350,15 +350,15 @@
                 <form method="post" action="{% url 'documents:clm_contract_update_envelope' obj.pk %}" class="space-y-3">
                     {% csrf_token %}
                     <div class="form-group mb-0">
-                        <label class="form-label" for="id_env_method">Execution Method</label>
+                        <label class="form-label" for="{{ envelope_form.execution_method.id_for_label }}">Execution Method</label>
                         {{ envelope_form.execution_method }}
                     </div>
                     <div class="form-group mb-0">
-                        <label class="form-label" for="id_env_connector">eSignature Connector {% if not is_clm_admin %}<span class="text-xs text-muted">(admin to change)</span>{% endif %}</label>
+                        <label class="form-label" for="{{ envelope_form.esign_connector.id_for_label }}">eSignature Connector {% if not is_clm_admin %}<span class="text-xs text-muted">(admin to change)</span>{% endif %}</label>
                         {{ envelope_form.esign_connector }}
                     </div>
                     <div class="form-group mb-0">
-                        <label class="form-label" for="id_env_id">External Envelope ID</label>
+                        <label class="form-label" for="{{ envelope_form.external_envelope_id.id_for_label }}">External Envelope ID</label>
                         {{ envelope_form.external_envelope_id }}
                     </div>
                     <div class="form-group mb-0">
@@ -372,11 +372,11 @@
                         </select>
                     </div>
                     <div class="form-group mb-0">
-                        <label class="form-label" for="id_env_url">External Signing URL</label>
+                        <label class="form-label" for="{{ envelope_form.external_signing_url.id_for_label }}">External Signing URL</label>
                         {{ envelope_form.external_signing_url }}
                     </div>
                     <div class="form-group mb-0">
-                        <label class="form-label" for="id_env_cert">Completion Certificate Doc</label>
+                        <label class="form-label" for="{{ envelope_form.certificate_document.id_for_label }}">Completion Certificate Doc</label>
                         {{ envelope_form.certificate_document }}
                     </div>
                     <button type="submit" class="btn btn-outline w-full">Update Envelope Metadata</button>
