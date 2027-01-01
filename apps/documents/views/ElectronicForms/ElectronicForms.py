@@ -1,8 +1,12 @@
+import hashlib
+import hmac
 import json
 from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core import signing
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum
@@ -11,6 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from apps.core.decorators import tenant_admin_required
@@ -39,16 +44,42 @@ from apps.documents.services.electronic_forms import (
     validate_schema_json,
     validate_submission_payload,
 )
+from apps.documents.services._ef_audit import record_form_audit
 from apps.documents.views._common import (
     documents_object,
     documents_scope,
     paginate_queryset,
     parse_int_param,
 )
-from apps.documents.views.ElectronicForms._audit import record_form_audit
 
 _TOKEN_REVEAL_KEY = "_ef_token_reveal"
 _RESUME_REVEAL_KEY = "_ef_resume_reveal"
+_STARTED_AT_SALT = "ef-started-at"
+_PASSCODE_MAX_FAILURES = 5
+_PASSCODE_LOCKOUT_SECONDS = 900
+
+
+def _is_form_admin(user):
+    return bool(user and user.is_authenticated and (user.is_superuser or getattr(user, "is_tenant_admin", False)))
+
+
+def _passcode_fingerprint(obj):
+    if not obj.passcode_hash:
+        return ""
+    return hashlib.sha256(obj.passcode_hash.encode("utf-8")).hexdigest()
+
+
+def _passcode_lockout_key(form_pk, ip_addr):
+    return f"ef_passcode_fail:{form_pk}:{ip_addr or 'unknown'}"
+
+
+def _apply_intake_security_headers(response):
+    """Apply no-store/no-referrer/noindex headers to anonymous intake & resume responses (I13)."""
+    response["Cache-Control"] = "no-store, private"
+    response["Pragma"] = "no-cache"
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 def _extract_response_from_post(request, fields):
@@ -126,7 +157,14 @@ def _find_uploaded_file(request, fields):
 @login_required
 def electronic_form_list(request):
     qs = documents_scope(
-        ElectronicForm.objects.select_related("department", "owner", "default_folder"),
+        ElectronicForm.objects.select_related("department").defer(
+            "description",
+            "schema_json",
+            "logic_rules_json",
+            "theme_config_json",
+            "passcode_hash",
+            "public_token",
+        ),
         request,
     )
 
@@ -217,25 +255,7 @@ def electronic_form_create(request):
     )
 
 
-@login_required
-def electronic_form_detail(request, pk):
-    obj = documents_object(
-        request,
-        ElectronicForm,
-        pk,
-        select_related=(
-            "department",
-            "owner",
-            "default_folder",
-            "metadata_schema",
-            "retention_schedule",
-            "process_definition",
-            "default_kiosk_device",
-            "consent_purpose",
-            "notification_rule",
-        ),
-    )
-
+def _build_electronic_form_detail_context(request, obj, passcode_form=None):
     reveal = request.session.pop(_TOKEN_REVEAL_KEY, None)
     token_once = None
     if isinstance(reveal, dict) and reveal.get("pk") == obj.pk:
@@ -243,17 +263,32 @@ def electronic_form_detail(request, pk):
 
     doc_rules = list(
         FormDocumentRule.objects.filter(tenant=request.tenant, form=obj)
-        .select_related("template", "target_folder", "retention_schedule")
+        .defer(
+            "condition_json",
+            "field_mapping_json",
+            "conditional_sections_json",
+            "metadata_mapping_json",
+            "notes",
+        )
         .order_by("priority", "id")
     )
     workflow_steps = list(
         FormWorkflowStep.objects.filter(tenant=request.tenant, form=obj)
-        .select_related("assignee_user", "assignee_role", "assignee_org_unit")
+        .defer("description", "condition_json")
         .order_by("step_order", "id")
     )
     recent_submissions = list(
         ElectronicFormSubmission.objects.filter(tenant=request.tenant, form=obj)
         .select_related("submitter_user")
+        .defer(
+            "schema_snapshot_json",
+            "response_data_json",
+            "computed_values_json",
+            "validation_errors_json",
+            "step_history_json",
+            "notes",
+            "resume_token_hash",
+        )
         .order_by("-created_at", "-id")[:10]
     )
     submission_stats = ElectronicFormSubmission.objects.filter(
@@ -265,38 +300,59 @@ def electronic_form_detail(request, pk):
         completed=Count("id", filter=Q(status__in=["approved", "completed"])),
     )
 
+    is_admin = _is_form_admin(request.user)
     public_intake_url = (
         request.build_absolute_uri(reverse("documents:electronic_form_public_intake", args=[obj.public_token]))
-        if obj.public_token
+        if (is_admin and obj.public_token)
         else ""
     )
     kiosk_intake_url = (
         request.build_absolute_uri(reverse("documents:electronic_form_kiosk_intake", args=[obj.public_token]))
-        if obj.public_token
+        if (is_admin and obj.public_token)
         else ""
     )
+    token_prefix = f"{obj.public_token[:8]}…" if obj.public_token else ""
 
-    return render(
-        request,
-        "documents/electronic_forms/electronic_form/detail.html",
-        {
-            "obj": obj,
-            "token_once": token_once,
-            "passcode_form": ElectronicFormPasscodeForm(),
-            "doc_rules": doc_rules,
-            "workflow_steps": workflow_steps,
-            "recent_submissions": recent_submissions,
-            "field_count": len(obj.field_list),
-            "rule_count": len(doc_rules),
-            "step_count": len(workflow_steps),
-            "submission_stats": submission_stats,
-            "public_intake_url": public_intake_url,
-            "kiosk_intake_url": kiosk_intake_url,
-        },
-    )
+    return {
+        "obj": obj,
+        "token_once": token_once,
+        "passcode_form": passcode_form if passcode_form is not None else ElectronicFormPasscodeForm(),
+        "doc_rules": doc_rules,
+        "workflow_steps": workflow_steps,
+        "recent_submissions": recent_submissions,
+        "field_count": len(obj.field_list),
+        "rule_count": len(doc_rules),
+        "step_count": len(workflow_steps),
+        "submission_stats": submission_stats,
+        "public_intake_url": public_intake_url,
+        "kiosk_intake_url": kiosk_intake_url,
+        "public_token_prefix": token_prefix,
+        "is_form_admin": is_admin,
+    }
 
 
 @login_required
+def electronic_form_detail(request, pk):
+    obj = documents_object(
+        request,
+        ElectronicForm,
+        pk,
+        select_related=(
+            "department",
+            "owner",
+            "default_folder",
+            "retention_schedule",
+            "process_definition",
+        ),
+    )
+    return render(
+        request,
+        "documents/electronic_forms/electronic_form/detail.html",
+        _build_electronic_form_detail_context(request, obj),
+    )
+
+
+@tenant_admin_required
 def electronic_form_edit(request, pk):
     obj = documents_object(request, ElectronicForm, pk)
     if request.method == "POST":
@@ -333,6 +389,16 @@ def electronic_form_edit(request, pk):
 @require_POST
 def electronic_form_delete(request, pk):
     obj = documents_object(request, ElectronicForm, pk)
+    if ElectronicFormSubmission.objects.filter(
+        tenant=request.tenant,
+        form=obj,
+        record_declaration__isnull=False,
+    ).exists():
+        messages.error(
+            request,
+            f"Cannot delete {obj.number} because it has submissions declared as retained records.",
+        )
+        return redirect("documents:electronic_form_detail", pk=obj.pk)
     number = obj.number
     with transaction.atomic():
         write_audit_log(
@@ -347,7 +413,7 @@ def electronic_form_delete(request, pk):
     return redirect("documents:electronic_form_list")
 
 
-@login_required
+@tenant_admin_required
 def electronic_form_builder(request, pk):
     obj = documents_object(request, ElectronicForm, pk)
     return render(
@@ -355,7 +421,7 @@ def electronic_form_builder(request, pk):
         "documents/electronic_forms/electronic_form/builder.html",
         {
             "obj": obj,
-            "schema_json_str": json.dumps(obj.field_list, indent=2),
+            "schema_json_str": json.dumps(obj.schema_json if isinstance(obj.schema_json, dict) else obj.field_list, indent=2),
             "logic_rules_json_str": json.dumps(obj.logic_rules_json or [], indent=2),
             "theme_config_json_str": json.dumps(obj.theme_config_json or {}, indent=2),
             "field_types": SUPPORTED_FIELD_TYPES,
@@ -365,7 +431,7 @@ def electronic_form_builder(request, pk):
     )
 
 
-@login_required
+@tenant_admin_required
 @require_POST
 def electronic_form_builder_save(request, pk):
     obj = documents_object(request, ElectronicForm, pk)
@@ -406,9 +472,15 @@ def electronic_form_builder_save(request, pk):
     if not validate_redirect_url(theme_data.get("redirect_url", "")):
         return JsonResponse({"ok": False, "errors": ["Unsafe redirect_url."]}, status=400)
 
+    if isinstance(schema_data, dict):
+        saved_schema = dict(schema_data)
+        saved_schema["fields"] = norm_fields
+    else:
+        saved_schema = norm_fields
+
     with transaction.atomic():
         obj = ElectronicForm.objects.select_for_update().get(pk=obj.pk, tenant=request.tenant)
-        obj.schema_json = norm_fields
+        obj.schema_json = saved_schema
         obj.logic_rules_json = logic_data
         obj.theme_config_json = theme_data
         obj.save(update_fields=["schema_json", "logic_rules_json", "theme_config_json", "updated_at"])
@@ -517,12 +589,25 @@ def electronic_form_archive(request, pk):
 @tenant_admin_required
 @require_POST
 def electronic_form_set_passcode(request, pk):
-    obj = documents_object(request, ElectronicForm, pk)
+    obj = documents_object(
+        request,
+        ElectronicForm,
+        pk,
+        select_related=(
+            "department",
+            "owner",
+            "default_folder",
+            "retention_schedule",
+            "process_definition",
+        ),
+    )
     pform = ElectronicFormPasscodeForm(request.POST)
     if not pform.is_valid():
-        msg = "; ".join(str(e) for errs in pform.errors.values() for e in errs)
-        messages.error(request, msg or "Invalid passcode input.")
-        return redirect("documents:electronic_form_detail", pk=obj.pk)
+        return render(
+            request,
+            "documents/electronic_forms/electronic_form/detail.html",
+            _build_electronic_form_detail_context(request, obj, passcode_form=pform),
+        )
 
     with transaction.atomic():
         obj = get_object_or_404(ElectronicForm.objects.select_for_update(), pk=pk, tenant=request.tenant)
@@ -576,37 +661,80 @@ def _handle_intake(request, obj, *, is_kiosk=False):
 
     ip_addr = request.META.get("REMOTE_ADDR") or None
     rate_limited = False
-    if request.method == "POST" and ip_addr:
+    if request.method == "POST":
         one_hour_ago = now - timedelta(hours=1)
-        recent_ip_count = ElectronicFormSubmission.objects.filter(
+        rate_qs = ElectronicFormSubmission.objects.filter(
             tenant=obj.tenant,
             form=obj,
-            ip_address=ip_addr,
             created_at__gte=one_hour_ago,
-        ).count()
-        if recent_ip_count >= obj.rate_limit_per_hour:
+        )
+        rate_qs = rate_qs.filter(ip_address=ip_addr) if ip_addr else rate_qs.filter(ip_address__isnull=True)
+        if rate_qs.count() >= obj.rate_limit_per_hour:
             rate_limited = True
 
     unlock_key = f"_ef_unlock_{obj.pk}"
-    passcode_required = bool(obj.require_passcode and obj.has_passcode and not request.session.get(unlock_key))
+    current_fp = _passcode_fingerprint(obj)
+    stored_fp = request.session.get(unlock_key)
+    is_unlocked = bool(
+        isinstance(stored_fp, str) and current_fp and hmac.compare_digest(stored_fp, current_fp)
+    )
+    passcode_required = bool(obj.require_passcode and obj.has_passcode and not is_unlocked)
     passcode_error = ""
+    http_status = 200
 
     if request.method == "POST" and passcode_required and request.POST.get("_gate") == "passcode":
-        raw_code = request.POST.get("passcode", "")
-        if obj.check_passcode(raw_code):
-            request.session[unlock_key] = True
-            passcode_required = False
+        lock_key = _passcode_lockout_key(obj.pk, ip_addr)
+        fail_count = cache.get(lock_key, 0) or 0
+        if fail_count >= _PASSCODE_MAX_FAILURES:
+            passcode_error = "Too many failed passcode attempts. Try again in 15 minutes."
+            http_status = 429
+            record_form_audit(
+                request,
+                tenant=obj.tenant,
+                action_type="form_submitted",
+                is_success=False,
+                failure_reason="passcode_lockout",
+                actor_override=None,
+                details={"event": "passcode_lockout", "form_number": obj.number},
+            )
         else:
-            passcode_error = "Invalid passcode."
+            raw_code = request.POST.get("passcode", "")
+            if obj.check_passcode(raw_code):
+                cache.delete(lock_key)
+                request.session[unlock_key] = current_fp
+                passcode_required = False
+            else:
+                new_count = fail_count + 1
+                cache.set(lock_key, new_count, timeout=_PASSCODE_LOCKOUT_SECONDS)
+                if new_count >= _PASSCODE_MAX_FAILURES:
+                    passcode_error = "Too many failed passcode attempts. Try again in 15 minutes."
+                    http_status = 429
+                    reason = "passcode_lockout"
+                else:
+                    passcode_error = "Invalid passcode."
+                    reason = "passcode_invalid"
+                record_form_audit(
+                    request,
+                    tenant=obj.tenant,
+                    action_type="form_submitted",
+                    is_success=False,
+                    failure_reason=reason,
+                    actor_override=None,
+                    details={"event": reason, "form_number": obj.number, "attempts": new_count},
+                )
 
     submitted_ok = False
     submission_ref = ""
     resume_token_once = None
     validation_errors = []
     submitted_values = {}
+    submitter_name = ""
+    submitter_email = ""
+    consent_checked = False
+    collision_generic = False
 
     if request.method == "GET" and not passcode_required and not window_closed:
-        ElectronicForm.objects.filter(pk=obj.pk).update(view_count=F("view_count") + 1)
+        ElectronicForm.objects.filter(tenant=obj.tenant, pk=obj.pk).update(view_count=F("view_count") + 1)
 
     if (
         request.method == "POST"
@@ -626,7 +754,13 @@ def _handle_intake(request, obj, *, is_kiosk=False):
         signature_ref = (request.POST.get("signature_data_ref") or "").strip()[:128]
         consent_checked = request.POST.get("consent_captured") in ("on", "true", "1", "yes")
         started_raw = (request.POST.get("started_at") or "").strip()
-        started_at = parse_datetime(started_raw) if started_raw else None
+        started_at = None
+        if started_raw:
+            try:
+                unsigned = signing.loads(started_raw, salt=_STARTED_AT_SALT, max_age=86400)
+                started_at = parse_datetime(str(unsigned))
+            except signing.BadSignature:
+                started_at = None
         if started_at is not None and timezone.is_naive(started_at):
             started_at = timezone.make_aware(started_at, timezone.utc)
         if started_at is not None and started_at > now:
@@ -638,7 +772,7 @@ def _handle_intake(request, obj, *, is_kiosk=False):
             except ValidationError as exc:
                 validation_errors.append({"field": "uploaded_attachment", "code": "upload", "message": " ".join(exc.messages)})
 
-        is_draft = save_action == "save_draft" and obj.allow_save_and_resume
+        is_draft = (not is_kiosk) and save_action == "save_draft" and obj.allow_save_and_resume
         val_result = validate_submission_payload(fields, logic_rules, submitted_values, uploaded_file=uploaded_file)
 
         if not is_draft:
@@ -649,16 +783,50 @@ def _handle_intake(request, obj, *, is_kiosk=False):
         if not validation_errors:
             with transaction.atomic():
                 locked_form = ElectronicForm.objects.select_for_update().get(pk=obj.pk, tenant=obj.tenant)
-                existing = None
-                if offline_client_id:
-                    existing = ElectronicFormSubmission.objects.filter(
+                if locked_form.max_submissions is not None:
+                    locked_count = ElectronicFormSubmission.objects.filter(
                         tenant=locked_form.tenant,
                         form=locked_form,
-                        offline_client_id=offline_client_id,
-                    ).first()
-                if existing is not None:
+                    ).exclude(status__in=["draft", "spam", "withdrawn"]).count()
+                    if locked_count >= locked_form.max_submissions:
+                        cap_reached = True
+                if not cap_reached:
+                    one_hour_ago = now - timedelta(hours=1)
+                    locked_rate_qs = ElectronicFormSubmission.objects.filter(
+                        tenant=locked_form.tenant,
+                        form=locked_form,
+                        created_at__gte=one_hour_ago,
+                    )
+                    locked_rate_qs = (
+                        locked_rate_qs.filter(ip_address=ip_addr)
+                        if ip_addr
+                        else locked_rate_qs.filter(ip_address__isnull=True)
+                    )
+                    if locked_rate_qs.count() >= locked_form.rate_limit_per_hour:
+                        rate_limited = True
+
+                existing = None
+                if not cap_reached and not rate_limited and offline_client_id:
+                    existing = (
+                        ElectronicFormSubmission.objects.filter(
+                            tenant=locked_form.tenant,
+                            form=locked_form,
+                            offline_client_id=offline_client_id,
+                        )
+                        .order_by("pk")
+                        .first()
+                    )
+
+                if cap_reached or rate_limited:
+                    pass
+                elif existing is not None:
                     submitted_ok = True
-                    submission_ref = existing.number
+                    user_matches_tenant = (
+                        request.user.is_authenticated
+                        and getattr(request.user, "tenant_id", None) == locked_form.tenant_id
+                    )
+                    submission_ref = existing.number if user_matches_tenant else ""
+                    collision_generic = not user_matches_tenant
                 else:
                     channel = "kiosk" if is_kiosk else ("offline_synced" if offline_client_id else "web")
                     first_step = None
@@ -720,9 +888,11 @@ def _handle_intake(request, obj, *, is_kiosk=False):
                     sub.save()
 
                     if is_draft:
-                        ElectronicForm.objects.filter(pk=locked_form.pk).update(start_count=F("start_count") + 1)
+                        ElectronicForm.objects.filter(tenant=locked_form.tenant, pk=locked_form.pk).update(
+                            start_count=F("start_count") + 1
+                        )
                     else:
-                        ElectronicForm.objects.filter(pk=locked_form.pk).update(
+                        ElectronicForm.objects.filter(tenant=locked_form.tenant, pk=locked_form.pk).update(
                             start_count=F("start_count") + 1,
                             submission_count=F("submission_count") + 1,
                         )
@@ -738,9 +908,8 @@ def _handle_intake(request, obj, *, is_kiosk=False):
                                 "channel": channel,
                             },
                         )
-                        run_matching_document_rules(sub, "on_submit", actor=user_obj, request=request)
-                        if sub.validation_status == "valid":
-                            run_matching_document_rules(sub, "on_validation_pass", actor=user_obj, request=request)
+                        triggers = ("on_submit", "on_validation_pass") if sub.validation_status == "valid" else ("on_submit",)
+                        run_matching_document_rules(sub, "on_submit", trigger_events=triggers, actor=user_obj, request=request)
 
                     submitted_ok = True
                     submission_ref = sub.number
@@ -762,11 +931,15 @@ def _handle_intake(request, obj, *, is_kiosk=False):
         "rate_limited": rate_limited,
         "submitted_ok": submitted_ok,
         "submission_ref": submission_ref,
+        "collision_generic": collision_generic,
         "resume_token_once": resume_token_once,
         "validation_errors": validation_errors,
         "submitted_values": submitted_values,
+        "submitter_name": submitter_name,
+        "submitter_email": submitter_email,
+        "consent_captured": consent_checked,
         "is_kiosk": is_kiosk,
-        "started_at_iso": timezone.now().isoformat(),
+        "started_at_iso": signing.dumps(timezone.now().isoformat(), salt=_STARTED_AT_SALT),
     }
     if is_kiosk:
         context.update(
@@ -776,9 +949,11 @@ def _handle_intake(request, obj, *, is_kiosk=False):
                 "kiosk_device_name": obj.default_kiosk_device.device_name if obj.default_kiosk_device_id else "",
             }
         )
-    return render(request, template_name, context)
+    response = render(request, template_name, context, status=http_status)
+    return _apply_intake_security_headers(response)
 
 
+@never_cache
 def electronic_form_public_intake(request, token):
     """Token-gated anonymous public intake (strictly 404 unless published AND allow_anonymous_public=True)."""
     obj = (
@@ -791,6 +966,7 @@ def electronic_form_public_intake(request, token):
     return _handle_intake(request, obj, is_kiosk=False)
 
 
+@never_cache
 def electronic_form_kiosk_intake(request, token):
     """Chrome-free kiosk intake (requires allow_kiosk_mode; anonymous gated by allow_anonymous_public)."""
     obj = (
