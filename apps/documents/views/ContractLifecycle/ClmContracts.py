@@ -363,7 +363,7 @@ def clm_contract_edit(request, pk):
             "obj": obj,
             "is_edit": True,
             "title": f"Edit {obj.number}",
-            "cancel_url": reverse("documents:clm_contract_detail", pk=obj.pk),
+            "cancel_url": reverse("documents:clm_contract_detail", kwargs={"pk": obj.pk}),
         },
     )
 
@@ -571,7 +571,7 @@ def clm_contract_assemble(request, pk):
             "assembled_preview": assembled_preview,
             "approved_clauses": approved_clauses,
             "existing_selection": obj.selected_clauses_json or [],
-            "cancel_url": reverse("documents:clm_contract_detail", pk=obj.pk),
+            "cancel_url": reverse("documents:clm_contract_detail", kwargs={"pk": obj.pk}),
         },
     )
 
@@ -580,15 +580,6 @@ def clm_contract_assemble(request, pk):
 @require_POST
 def clm_contract_transition(request, pk):
     form = ClmContractStageForm(request.POST)
-    if not form.is_valid():
-        messages.error(request, "Invalid lifecycle stage request.")
-        return redirect("documents:clm_contract_detail", pk=pk)
-
-    target_stage = form.cleaned_data["target_stage"]
-    reason = form.cleaned_data.get("termination_reason") or ""
-
-    if target_stage in ADMIN_ONLY_STAGES and not _is_clm_admin(request.user):
-        return HttpResponseForbidden("Only tenant admins may terminate or archive contracts.")
 
     with transaction.atomic():
         obj = documents_object(
@@ -597,6 +588,16 @@ def clm_contract_transition(request, pk):
             pk,
             queryset=ClmContract.objects.select_for_update(),
         )
+        if not form.is_valid():
+            messages.error(request, "Invalid lifecycle stage request.")
+            return redirect("documents:clm_contract_detail", pk=obj.pk)
+
+        target_stage = form.cleaned_data["target_stage"]
+        reason = form.cleaned_data.get("termination_reason") or ""
+
+        if target_stage in ADMIN_ONLY_STAGES and not _is_clm_admin(request.user):
+            return HttpResponseForbidden("Only tenant admins may terminate or archive contracts.")
+
         old_stage = obj.lifecycle_stage
         try:
             transition_contract_stage(obj, target_stage, actor=request.user, reason=reason, save=True)
