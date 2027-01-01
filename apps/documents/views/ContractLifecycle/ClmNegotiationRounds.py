@@ -270,23 +270,50 @@ def clm_negotiation_round_edit(request, pk):
     if request.method == "POST":
         form = ClmNegotiationRoundForm(request.POST, instance=obj, tenant=request.tenant)
         if form.is_valid():
+            new_contract_id = form.cleaned_data["contract"].pk
             with transaction.atomic():
-                new_contract = form.cleaned_data["contract"]
-                updated = form.save()
-                recompute_contract_risk(new_contract, save=True)
-                if old_contract_id and old_contract_id != new_contract.pk:
-                    old_c = ClmContract.objects.filter(tenant=request.tenant, pk=old_contract_id).first()
-                    if old_c:
-                        recompute_contract_risk(old_c, save=True)
+                lock_ids = sorted({old_contract_id, new_contract_id})
+                locked_contracts = {
+                    c.pk: c
+                    for c in ClmContract.objects.select_for_update()
+                    .filter(tenant=request.tenant, pk__in=lock_ids)
+                    .order_by("pk")
+                }
+                if old_contract_id not in locked_contracts or new_contract_id not in locked_contracts:
+                    messages.error(request, "Linked contract is no longer available.")
+                    return redirect("documents:clm_negotiation_round_list")
+                locked_obj = documents_object(
+                    request,
+                    ClmNegotiationRound,
+                    pk,
+                    queryset=ClmNegotiationRound.objects.select_for_update().filter(contract_id=old_contract_id),
+                )
+                allowed_fields = list(form.fields.keys())
+                for field_name in allowed_fields:
+                    setattr(locked_obj, field_name, form.cleaned_data[field_name])
+                update_fields = [*allowed_fields, "diff_summary", "turnaround_hours", "updated_at"]
+                if old_contract_id != new_contract_id:
+                    max_round = (
+                        ClmNegotiationRound.objects.filter(
+                            tenant=request.tenant, contract_id=new_contract_id
+                        ).aggregate(m=Max("round_number"))["m"]
+                        or 0
+                    )
+                    locked_obj.round_number = max_round + 1
+                    update_fields.append("round_number")
+                locked_obj.save(update_fields=update_fields)
+                recompute_contract_risk(locked_contracts[new_contract_id], save=True)
+                if old_contract_id != new_contract_id:
+                    recompute_contract_risk(locked_contracts[old_contract_id], save=True)
                 write_audit_log(
                     request.user,
-                    updated,
+                    locked_obj,
                     "update",
-                    changes={"position": updated.playbook_position_used, "risk": updated.deviation_risk},
+                    changes={"position": locked_obj.playbook_position_used, "risk": locked_obj.deviation_risk},
                     tenant=request.tenant,
                 )
-            messages.success(request, f"Negotiation round {updated.number} updated.")
-            return redirect("documents:clm_negotiation_round_detail", pk=updated.pk)
+            messages.success(request, f"Negotiation round {locked_obj.number} updated.")
+            return redirect("documents:clm_negotiation_round_detail", pk=locked_obj.pk)
     else:
         form = ClmNegotiationRoundForm(instance=obj, tenant=request.tenant)
 
