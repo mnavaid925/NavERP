@@ -2,6 +2,7 @@ from django import forms
 
 from apps.core.models import Party
 from apps.documents.forms._common import TenantModelForm, TenantUniqueMixin, reject_foreign
+from apps.documents.forms.ContractLifecycle.ClmContracts import _load_capped_rows, _set_capped_choices
 from apps.documents.models.ApprovalWorkflow.DocumentApprovalWorkflows import DocumentApprovalWorkflow
 from apps.documents.models.ApprovalWorkflow.DocumentReviewComments import DocumentReviewComment
 from apps.documents.models.CollaborationSharing.DocumentShares import DocumentShare
@@ -69,15 +70,55 @@ class ClmNegotiationRoundForm(TenantUniqueMixin, TenantModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         tenant = self.tenant
-        self.fields["contract"].queryset = ClmContract.objects.filter(tenant=tenant).order_by("number")
-        self.fields["clause"].queryset = ClmClause.objects.filter(tenant=tenant).order_by("category", "code")
-        self.fields["counterparty_party"].queryset = Party.objects.filter(tenant=tenant).order_by("name")
-        versions_qs = DocumentVersion.objects.filter(tenant=tenant).select_related("document").order_by("-created_at")
-        self.fields["base_version"].queryset = versions_qs
-        self.fields["revised_version"].queryset = versions_qs
-        self.fields["share"].queryset = DocumentShare.objects.filter(tenant=tenant).order_by("-created_at")
-        self.fields["approval_workflow"].queryset = DocumentApprovalWorkflow.objects.filter(tenant=tenant).order_by("-created_at")
-        self.fields["review_comment"].queryset = DocumentReviewComment.objects.filter(tenant=tenant).order_by("-created_at")
+        inst = self.instance if self.instance and self.instance.pk else None
+
+        contracts_qs = ClmContract.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "document_id", "tenant_id"
+        ).order_by("number")
+        _set_capped_choices(self.fields["contract"], contracts_qs, current_id=inst.contract_id if inst else None)
+
+        clauses_qs = ClmClause.objects.filter(tenant=tenant).only(
+            "id", "number", "code", "title", "tenant_id"
+        ).order_by("category", "code")
+        _set_capped_choices(self.fields["clause"], clauses_qs, current_id=inst.clause_id if inst else None)
+
+        self.fields["counterparty_party"].queryset = Party.objects.filter(tenant=tenant).only(
+            "id", "name", "tenant_id"
+        ).order_by("name")
+
+        versions_qs = (
+            DocumentVersion.objects.filter(tenant=tenant)
+            .select_related("document")
+            .only("id", "number", "version_label", "document_id", "document__number", "tenant_id")
+            .order_by("-created_at")
+        )
+        ver_rows = _load_capped_rows(
+            versions_qs,
+            current_ids=(inst.base_version_id if inst else None, inst.revised_version_id if inst else None),
+        )
+        _set_capped_choices(self.fields["base_version"], versions_qs, rows=ver_rows)
+        _set_capped_choices(self.fields["revised_version"], versions_qs, rows=ver_rows)
+
+        shares_qs = (
+            DocumentShare.objects.filter(tenant=tenant)
+            .select_related("document")
+            .only("id", "number", "share_type", "document_id", "document__title", "tenant_id")
+            .order_by("-created_at")
+        )
+        _set_capped_choices(self.fields["share"], shares_qs, current_id=inst.share_id if inst else None)
+
+        wf_qs = DocumentApprovalWorkflow.objects.filter(tenant=tenant).only(
+            "id", "number", "title", "status", "document_id", "tenant_id"
+        ).order_by("-created_at")
+        _set_capped_choices(self.fields["approval_workflow"], wf_qs, current_id=inst.approval_workflow_id if inst else None)
+
+        comments_qs = (
+            DocumentReviewComment.objects.filter(tenant=tenant)
+            .select_related("author")
+            .only("id", "number", "page_number", "annotation_type", "document_id", "author_id", "author__username", "tenant_id")
+            .order_by("-created_at")
+        )
+        _set_capped_choices(self.fields["review_comment"], comments_qs, current_id=inst.review_comment_id if inst else None)
 
     def clean(self):
         cleaned = super().clean()
