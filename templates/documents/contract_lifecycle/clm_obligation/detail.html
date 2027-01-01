@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ obj.number }} — {{ obj.title }} — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_obligation_list' %}">Obligations</a>
+            <span>/</span>
+            <span>{{ obj.number }}</span>
+        </div>
+        <h1 class="page-title flex items-center gap-3 flex-wrap">
+            <span>{{ obj.number }} — {{ obj.title }}</span>
+            <span class="badge {{ obj.status_badge }}">{{ obj.get_status_display }}</span>
+            <span class="badge {{ obj.risk_badge }}">{{ obj.get_risk_level_display }} Risk</span>
+            <span class="badge {{ obj.type_badge }}">{{ obj.get_obligation_type_display }}</span>
+            {% if obj.is_overdue %}<span class="badge badge-red">Overdue</span>{% elif obj.in_alert_window %}<span class="badge badge-amber">In Alert Window</span>{% endif %}
+        </h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:clm_contract_detail' obj.contract.pk %}" class="btn btn-outline">
+            <i data-lucide="file-signature"></i>
+            <span>{{ obj.contract.number }}</span>
+        </a>
+        <a href="{% url 'documents:clm_obligation_list' %}" class="btn btn-outline">
+            <i data-lucide="arrow-left"></i>
+            <span>Back to List</span>
+        </a>
+        <a href="{% url 'documents:clm_obligation_edit' obj.pk %}" class="btn btn-primary">
+            <i data-lucide="pencil"></i>
+            <span>Edit</span>
+        </a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Obligation Details &amp; SLA</span></div>
+            <div class="card-body grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+                <div>
+                    <div class="text-xs text-muted uppercase">Contract</div>
+                    <div><a href="{% url 'documents:clm_contract_detail' obj.contract.pk %}" class="font-mono text-brand hover:underline">{{ obj.contract.number }}</a> — {{ obj.contract.title }}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">Responsible Party</div>
+                    <div>{{ obj.get_responsible_party_display }}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">Frequency</div>
+                    <div>{{ obj.get_frequency_display }}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">Due Date</div>
+                    <div class="font-mono">{% if obj.due_date %}{{ obj.due_date }}{% else %}—{% endif %}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">Alert Trigger Date</div>
+                    <div class="font-mono">{% if obj.alert_trigger_date %}{{ obj.alert_trigger_date }} ({{ obj.notice_lead_days }}d lead){% else %}—{% endif %}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">Next Review Date</div>
+                    <div class="font-mono">{% if obj.next_review_date %}{{ obj.next_review_date }}{% else %}—{% endif %}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">SLA Metric Target</div>
+                    <div>{% if obj.sla_metric_target %}{{ obj.sla_metric_target }}{% else %}—{% endif %}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">SLA Actual Value</div>
+                    <div>{% if obj.sla_actual_value %}{{ obj.sla_actual_value }}{% else %}—{% endif %}</div>
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase">Financial Exposure</div>
+                    <div class="font-mono">{% if obj.financial_exposure is not None %}{% if obj.currency %}{{ obj.currency.code }} {% endif %}{{ obj.financial_exposure|floatformat:2 }}{% else %}—{% endif %}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Description, Evidence &amp; Notes</span></div>
+            <div class="card-body space-y-4 text-sm">
+                <div>
+                    <div class="text-xs text-muted uppercase mb-1">Description</div>
+                    {% if obj.description %}<div class="whitespace-pre-wrap">{{ obj.description }}</div>{% else %}<div class="text-muted">—</div>{% endif %}
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase mb-1">Evidence Notes</div>
+                    {% if obj.evidence_notes %}<div class="whitespace-pre-wrap">{{ obj.evidence_notes }}</div>{% else %}<div class="text-muted">—</div>{% endif %}
+                </div>
+                <div>
+                    <div class="text-xs text-muted uppercase mb-1">Internal Notes</div>
+                    {% if obj.notes %}<div class="whitespace-pre-wrap">{{ obj.notes }}</div>{% else %}<div class="text-muted">—</div>{% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="space-y-6">
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Compliance Status Transition</span></div>
+            <div class="card-body">
+                {% if allowed_statuses %}
+                <form method="post" action="{% url 'documents:clm_obligation_transition' obj.pk %}" class="space-y-3">
+                    {% csrf_token %}
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="id_target_status">Move to Status</label>
+                        <select id="id_target_status" name="target_status" class="form-select w-full">
+                            {% for val, label in status_choices %}
+                                {% if val in allowed_statuses %}
+                                <option value="{{ val }}">{{ label }}</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group mb-0">
+                        <label class="form-label" for="id_evidence_notes">Append Evidence Notes</label>
+                        <textarea id="id_evidence_notes" name="evidence_notes" rows="2" class="form-textarea w-full"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-full">Update Status</button>
+                </form>
+                {% else %}
+                <div class="text-sm text-muted">Obligation is closed (<strong>{{ obj.get_status_display }}</strong>). No further transitions allowed.</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Ownership &amp; Links</span></div>
+            <div class="card-body space-y-2 text-sm">
+                <div class="flex justify-between gap-2"><span class="text-muted">Clause</span><span>{% if obj.clause %}<a href="{% url 'documents:clm_clause_detail' obj.clause.pk %}" class="text-brand hover:underline">{{ obj.clause.code }}</a>{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Owner</span><span>{% if obj.owner %}{{ obj.owner.get_full_name|default:obj.owner.username }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Owner Role</span><span>{% if obj.owner_role %}{{ obj.owner_role.name }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Org Unit</span><span>{% if obj.org_unit %}{{ obj.org_unit.name }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Evidence Document</span><span>{% if obj.evidence_document %}{{ obj.evidence_document.number }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Linked Task (13.8)</span><span>{% if obj.task %}{{ obj.task.number }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Completed By</span><span>{% if obj.completed_by %}{{ obj.completed_by.get_full_name|default:obj.completed_by.username }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2 text-xs"><span class="text-muted">Completed At</span><span class="font-mono">{% if obj.completed_at %}{{ obj.completed_at|date:"Y-m-d H:i" }}{% else %}—{% endif %}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Recurrence Count</span><span class="font-mono">{{ obj.recurrence_count }}</span></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="font-semibold">Actions</span></div>
+            <div class="card-body space-y-2">
+                <a href="{% url 'documents:clm_obligation_edit' obj.pk %}" class="btn btn-outline w-full">Edit Obligation</a>
+                {% if can_delete %}
+                <form method="post" action="{% url 'documents:clm_obligation_delete' obj.pk %}" onsubmit="return confirm('Delete obligation {{ obj.number|escapejs }}?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger w-full">Delete Obligation</button>
+                </form>
+                {% endif %}
+                <a href="{% url 'documents:clm_obligation_list' %}" class="btn btn-outline w-full">Back to List</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
