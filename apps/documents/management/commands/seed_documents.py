@@ -68,6 +68,10 @@ from apps.documents.models import (
     MobileNotification,
     ArchivePolicy,
     ArchivalPackage,
+    ClmClause,
+    ClmContract,
+    ClmNegotiationRound,
+    ClmObligation,
     ElectronicForm,
     ElectronicFormSubmission,
     FormatMigrationJob,
@@ -97,6 +101,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options.get("flush"):
             self.stdout.write("Flushing documents module data...")
+            ClmObligation.objects.all().delete()
+            ClmNegotiationRound.objects.all().delete()
+            ClmContract.objects.all().delete()
+            ClmClause.objects.all().delete()
             FormWorkflowStep.objects.all().delete()
             FormDocumentRule.objects.all().delete()
             ElectronicFormSubmission.objects.all().delete()
@@ -3871,6 +3879,739 @@ class Command(BaseCommand):
                     if first_completed_sub is not None:
                         run_document_rule(dr1, first_completed_sub, actor=ef_owner, request=None)
                         run_document_rule(dr2, first_completed_sub, actor=ef_owner, request=None)
+
+                # ===== 13.16 Contract Lifecycle Management (CLM) =====
+                from datetime import timedelta as _clm_td
+                from decimal import Decimal as _clm_Dec
+                from apps.accounting.models import Currency as _ClmCurrency, PaymentTerm as _ClmPaymentTerm
+                from apps.documents.services.contract_lifecycle import recompute_contract_risk
+
+                clm_owner = User.objects.filter(tenant=tenant, is_active=True).order_by("pk").first()
+                clm_party = Party.objects.filter(tenant=tenant).order_by("pk").first()
+                if clm_owner is not None and clm_party is not None:
+                    clm_org = OrgUnit.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_role = Role.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_tpl_sec = TemplateSection.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_tpl = DocumentTemplate.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_draft = DocumentDraft.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_doc = Document.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_ver_qs = DocumentVersion.objects.filter(tenant=tenant, document=clm_doc).order_by("pk") if clm_doc else DocumentVersion.objects.none()
+                    clm_ver_1 = clm_ver_qs.first()
+                    clm_ver_2 = clm_ver_qs[1] if clm_ver_qs.count() > 1 else None
+                    clm_wf = DocumentApprovalWorkflow.objects.filter(tenant=tenant, document=clm_doc).order_by("pk").first() if clm_doc else None
+                    clm_rev = DocumentReviewComment.objects.filter(tenant=tenant, document=clm_doc).order_by("pk").first() if clm_doc else None
+                    clm_share = DocumentShare.objects.filter(tenant=tenant, document=clm_doc).order_by("pk").first() if clm_doc else None
+                    clm_task = DocumentTask.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_intake = ElectronicFormSubmission.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_usd = _ClmCurrency.objects.filter(code="USD").first() or _ClmCurrency.objects.filter(is_active=True).order_by("code").first()
+                    clm_eur = _ClmCurrency.objects.filter(code="EUR").first() or clm_usd
+                    clm_pterm = _ClmPaymentTerm.objects.filter(tenant=tenant).order_by("pk").first()
+                    clm_today = timezone.localdate()
+                    clm_now = timezone.now()
+
+                    clm_esign_conn, _ = DocumentExternalConnector.objects.get_or_create(
+                        tenant=tenant,
+                        name="DocuSign eSignature (Sandbox)",
+                        defaults={
+                            "connector_family": "esignature",
+                            "provider": "docusign",
+                            "auth_mode": "oauth2",
+                            "sync_direction": "bidirectional",
+                            "status": "connected",
+                            "base_url": "https://demo.docusign.example/restapi",
+                            "is_sandbox": True,
+                            "owner": clm_owner,
+                        },
+                    )
+
+                    clause_specs = [
+                        {
+                            "code": "IND-MASTER",
+                            "title": "Master Mutual Indemnification",
+                            "category": "indemnification",
+                            "jurisdiction": "US-DE",
+                            "governing_law": "Delaware",
+                            "applicable_contract_types": ["msa", "sow", "service_agreement"],
+                            "preferred_text": "Each party shall indemnify the other against third-party IP infringement and gross negligence claims.",
+                            "fallback_tier_1_text": "Mutual indemnity limited to direct damages capped at 2x annual fees.",
+                            "fallback_tier_2_text": "Indemnity covers third-party IP claims only, subject to prompt notice.",
+                            "walk_away_position": "Reject unlimited liability or uncapped consequential damages.",
+                            "guidance_notes": "Escalate any unilateral indemnity request to General Counsel.",
+                            "risk_level": "high",
+                            "deviation_triggers": {
+                                "forbidden_terms": ["unlimited liability", "waive all remedies"],
+                                "required_jurisdictions": ["US-DE", "US-NY", "UK", "EU"],
+                                "numeric_thresholds": [{"metric": "liability_cap_multiple", "operator": "gt", "value": 3, "label": "Cap > 3x fees"}],
+                                "requires_escalation_on_deviation": True,
+                            },
+                            "version": "2.1",
+                            "status": "approved",
+                            "is_pre_approved": True,
+                            "is_mandatory": True,
+                            "is_locked": True,
+                            "effective_from": clm_today - _clm_td(days=180),
+                            "approved_by": clm_owner,
+                            "template_section": clm_tpl_sec,
+                            "escalation_role": clm_role,
+                        },
+                        {
+                            "code": "IND-EU",
+                            "title": "EU Localized Indemnification Variant",
+                            "category": "indemnification",
+                            "jurisdiction": "EU",
+                            "governing_law": "Ireland",
+                            "applicable_contract_types": ["msa", "dpa"],
+                            "preferred_text": "Indemnification obligations operate subject to mandatory statutory rights under EU member state law.",
+                            "fallback_tier_1_text": "Statutory carve-outs preserved for willful misconduct and bodily injury.",
+                            "risk_level": "high",
+                            "status": "approved",
+                            "is_pre_approved": True,
+                            "parent_code": "IND-MASTER",
+                            "approved_by": clm_owner,
+                        },
+                        {
+                            "code": "LOL-STD",
+                            "title": "Standard Limitation of Liability",
+                            "category": "limitation_of_liability",
+                            "jurisdiction": "US-DE",
+                            "governing_law": "Delaware",
+                            "applicable_contract_types": ["msa", "saas_subscription", "sow"],
+                            "preferred_text": "Aggregate liability of {{counterparty_name}} shall not exceed 12 months of fees paid.",
+                            "fallback_tier_1_text": "Aggregate liability capped at 24 months of fees paid or payable.",
+                            "fallback_tier_2_text": "Aggregate liability capped at USD 1,000,000 or 2x annual fees, whichever is greater.",
+                            "risk_level": "medium",
+                            "status": "approved",
+                            "is_pre_approved": True,
+                            "is_mandatory": True,
+                            "approved_by": clm_owner,
+                        },
+                        {
+                            "code": "CONF-MUT",
+                            "title": "Mutual Confidentiality",
+                            "category": "confidentiality",
+                            "jurisdiction": "US-DE",
+                            "preferred_text": "Confidential information shall be protected for five (5) years following termination.",
+                            "fallback_tier_1_text": "Protection period reduced to three (3) years excluding trade secrets.",
+                            "risk_level": "low",
+                            "status": "approved",
+                            "is_pre_approved": True,
+                            "approved_by": clm_owner,
+                        },
+                        {
+                            "code": "PAY-NET30",
+                            "title": "Payment Terms Net 30",
+                            "category": "payment_terms",
+                            "preferred_text": "Undisputed invoices are payable within thirty (30) days of receipt.",
+                            "fallback_tier_1_text": "Undisputed invoices are payable within forty-five (45) days of receipt.",
+                            "risk_level": "low",
+                            "status": "approved",
+                            "is_pre_approved": True,
+                            "approved_by": clm_owner,
+                        },
+                        {
+                            "code": "TERM-CONV",
+                            "title": "Termination for Convenience (60d)",
+                            "category": "termination",
+                            "preferred_text": "Either party may terminate for convenience on 60 days written notice.",
+                            "risk_level": "medium",
+                            "status": "pending_approval",
+                        },
+                        {
+                            "code": "DATA-GDPR",
+                            "title": "GDPR Data Processing Addendum Clause",
+                            "category": "data_privacy",
+                            "jurisdiction": "EU",
+                            "preferred_text": "Processor shall implement appropriate technical measures under GDPR Article 32.",
+                            "risk_level": "high",
+                            "status": "approved",
+                            "is_mandatory": True,
+                            "approved_by": clm_owner,
+                        },
+                        {
+                            "code": "SLA-UPTIME",
+                            "title": "99.9% Monthly Uptime SLA",
+                            "category": "sla_warranty",
+                            "preferred_text": "Platform availability target is 99.9% measured monthly excluding scheduled maintenance.",
+                            "risk_level": "medium",
+                            "status": "draft",
+                        },
+                        {
+                            "code": "FM-LEGACY",
+                            "title": "Legacy Force Majeure Boilerplate",
+                            "category": "force_majeure",
+                            "preferred_text": "Performance excused for unforeseeable natural disasters beyond reasonable control.",
+                            "risk_level": "low",
+                            "status": "deprecated",
+                            "superseded_at": clm_now - _clm_td(days=30),
+                        },
+                    ]
+                    clauses_by_code = {}
+                    for spec in clause_specs:
+                        parent_code = spec.pop("parent_code", None)
+                        defaults = dict(spec)
+                        defaults["owner"] = clm_owner
+                        if parent_code and parent_code in clauses_by_code:
+                            defaults["parent_clause"] = clauses_by_code[parent_code]
+                        c_obj, _ = ClmClause.objects.get_or_create(
+                            tenant=tenant,
+                            code=spec["code"],
+                            defaults=defaults,
+                        )
+                        clauses_by_code[spec["code"]] = c_obj
+
+                    contract_specs = [
+                        {
+                            "key": "msa",
+                            "title": "MSA — Enterprise Cloud Platform",
+                            "contract_type": "msa",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "active",
+                            "execution_method": "docusign",
+                            "esign_connector": clm_esign_conn,
+                            "external_envelope_id": f"ds-env-{tenant.slug}-001",
+                            "external_envelope_status": "completed",
+                            "external_signing_url": "https://demo.docusign.example/sign/env-001",
+                            "governing_law": "Delaware",
+                            "jurisdiction": "US-DE",
+                            "total_contract_value": _clm_Dec("480000.00"),
+                            "annual_contract_value": _clm_Dec("240000.00"),
+                            "effective_date": clm_today - _clm_td(days=350),
+                            "expiration_date": clm_today + _clm_td(days=15),
+                            "term_type": "auto_renewing",
+                            "auto_renew": True,
+                            "renewal_term_months": 12,
+                            "renewal_notice_days": 30,
+                            "source_module": "scm",
+                            "source_ref_number": "SC-00010",
+                            "currency": clm_usd,
+                            "payment_term": clm_pterm,
+                            "document": clm_doc,
+                            "active_version": clm_ver_1,
+                            "template": clm_tpl,
+                            "draft": clm_draft,
+                            "approval_workflow": clm_wf,
+                            "submitted_for_review_at": clm_now - _clm_td(days=370),
+                            "negotiation_started_at": clm_now - _clm_td(days=366),
+                            "approved_at": clm_now - _clm_td(days=360),
+                            "sent_for_signature_at": clm_now - _clm_td(days=358),
+                            "executed_at": clm_now - _clm_td(days=352),
+                            "selected_clauses_json": [
+                                {
+                                    "clause_id": clauses_by_code["IND-MASTER"].pk,
+                                    "number": clauses_by_code["IND-MASTER"].number,
+                                    "code": "IND-MASTER",
+                                    "title": clauses_by_code["IND-MASTER"].title,
+                                    "version": "2.1",
+                                    "tier": "preferred",
+                                    "text_excerpt": clauses_by_code["IND-MASTER"].preferred_text[:120],
+                                }
+                            ],
+                        },
+                        {
+                            "key": "sow",
+                            "parent_key": "msa",
+                            "title": "SOW-01 — Implementation Phase",
+                            "contract_type": "sow",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "active",
+                            "execution_method": "docusign",
+                            "esign_connector": clm_esign_conn,
+                            "external_envelope_id": f"ds-env-{tenant.slug}-002",
+                            "external_envelope_status": "completed",
+                            "total_contract_value": _clm_Dec("120000.00"),
+                            "annual_contract_value": _clm_Dec("120000.00"),
+                            "effective_date": clm_today - _clm_td(days=120),
+                            "expiration_date": clm_today + _clm_td(days=55),
+                            "term_type": "fixed",
+                            "currency": clm_usd,
+                            "executed_at": clm_now - _clm_td(days=122),
+                        },
+                        {
+                            "key": "amd",
+                            "parent_key": "sow",
+                            "title": "Amendment 01 — Liability Cap Update",
+                            "contract_type": "amendment",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "negotiation",
+                            "execution_method": "adobe_sign",
+                            "external_envelope_status": "draft",
+                            "total_contract_value": _clm_Dec("15000.00"),
+                            "annual_contract_value": _clm_Dec("15000.00"),
+                            "effective_date": clm_today,
+                            "expiration_date": clm_today + _clm_td(days=80),
+                            "term_type": "fixed",
+                            "currency": clm_usd,
+                            "negotiation_started_at": clm_now - _clm_td(days=5),
+                        },
+                        {
+                            "key": "evergreen",
+                            "title": "Mutual NDA — Strategic Partner",
+                            "contract_type": "nda",
+                            "direction": "mutual",
+                            "lifecycle_stage": "active",
+                            "execution_method": "native_dms",
+                            "term_type": "evergreen",
+                            "effective_date": clm_today - _clm_td(days=200),
+                            "expiration_date": None,
+                            "currency": clm_usd,
+                            "executed_at": clm_now - _clm_td(days=201),
+                        },
+                        {
+                            "key": "intake",
+                            "title": "SaaS Subscription — Analytics Suite",
+                            "contract_type": "saas_subscription",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "internal_review",
+                            "execution_method": "docusign",
+                            "esign_connector": clm_esign_conn,
+                            "external_envelope_status": "not_sent",
+                            "total_contract_value": _clm_Dec("96000.00"),
+                            "annual_contract_value": _clm_Dec("48000.00"),
+                            "effective_date": clm_today + _clm_td(days=10),
+                            "expiration_date": clm_today + _clm_td(days=375),
+                            "term_type": "auto_renewing",
+                            "auto_renew": True,
+                            "intake_submission": clm_intake,
+                            "currency": clm_usd,
+                            "submitted_for_review_at": clm_now - _clm_td(days=3),
+                        },
+                        {
+                            "key": "null_draft",
+                            "title": "Unpriced Draft MOU (NULL Metrics)",
+                            "contract_type": "partnership",
+                            "direction": "mutual",
+                            "lifecycle_stage": "draft",
+                            "execution_method": "native_dms",
+                            "total_contract_value": None,
+                            "annual_contract_value": None,
+                            "effective_date": None,
+                            "expiration_date": None,
+                            "term_type": "fixed",
+                        },
+                        {
+                            "key": "pending_approval",
+                            "title": "Regional Logistics Service Agreement",
+                            "contract_type": "service_agreement",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "pending_approval",
+                            "execution_method": "docusign",
+                            "total_contract_value": _clm_Dec("210000.00"),
+                            "annual_contract_value": _clm_Dec("70000.00"),
+                            "effective_date": clm_today + _clm_td(days=14),
+                            "expiration_date": clm_today + _clm_td(days=1095),
+                            "term_type": "fixed",
+                            "currency": clm_eur,
+                            "submitted_for_review_at": clm_now - _clm_td(days=10),
+                        },
+                        {
+                            "key": "pending_sign",
+                            "title": "Enterprise Sales Order Form Q1",
+                            "contract_type": "saas_subscription",
+                            "direction": "sell_side",
+                            "lifecycle_stage": "pending_signature",
+                            "execution_method": "docusign",
+                            "esign_connector": clm_esign_conn,
+                            "external_envelope_id": f"ds-env-{tenant.slug}-008",
+                            "external_envelope_status": "sent",
+                            "external_signing_url": "https://demo.docusign.example/sign/env-008",
+                            "total_contract_value": _clm_Dec("180000.00"),
+                            "annual_contract_value": _clm_Dec("60000.00"),
+                            "effective_date": clm_today + _clm_td(days=5),
+                            "expiration_date": clm_today + _clm_td(days=370),
+                            "term_type": "fixed",
+                            "currency": clm_usd,
+                            "submitted_for_review_at": clm_now - _clm_td(days=14),
+                            "approved_at": clm_now - _clm_td(days=4),
+                            "sent_for_signature_at": clm_now - _clm_td(days=2),
+                        },
+                        {
+                            "key": "executed",
+                            "title": "Data Processing Agreement — EMEA",
+                            "contract_type": "dpa",
+                            "direction": "sell_side",
+                            "lifecycle_stage": "executed",
+                            "execution_method": "adobe_sign",
+                            "external_envelope_id": f"as-env-{tenant.slug}-009",
+                            "external_envelope_status": "completed",
+                            "jurisdiction": "EU",
+                            "governing_law": "Ireland",
+                            "total_contract_value": _clm_Dec("75000.00"),
+                            "annual_contract_value": _clm_Dec("75000.00"),
+                            "effective_date": clm_today - _clm_td(days=20),
+                            "expiration_date": clm_today + _clm_td(days=345),
+                            "term_type": "fixed",
+                            "currency": clm_eur,
+                            "sent_for_signature_at": clm_now - _clm_td(days=24),
+                            "executed_at": clm_now - _clm_td(days=21),
+                        },
+                        {
+                            "key": "expiring_soon",
+                            "title": "Warehouse Equipment Lease",
+                            "contract_type": "lease",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "expiring_soon",
+                            "execution_method": "wet_ink",
+                            "total_contract_value": _clm_Dec("144000.00"),
+                            "annual_contract_value": _clm_Dec("48000.00"),
+                            "effective_date": clm_today - _clm_td(days=1070),
+                            "expiration_date": clm_today + _clm_td(days=25),
+                            "term_type": "fixed",
+                            "renewal_notice_days": 30,
+                            "currency": clm_usd,
+                            "executed_at": clm_now - _clm_td(days=1075),
+                        },
+                        {
+                            "key": "renewed",
+                            "title": "Global SLA Support Agreement",
+                            "contract_type": "sla",
+                            "direction": "sell_side",
+                            "lifecycle_stage": "renewed",
+                            "execution_method": "docusign",
+                            "external_envelope_status": "completed",
+                            "total_contract_value": _clm_Dec("90000.00"),
+                            "annual_contract_value": _clm_Dec("90000.00"),
+                            "effective_date": clm_today - _clm_td(days=10),
+                            "expiration_date": clm_today + _clm_td(days=355),
+                            "term_type": "auto_renewing",
+                            "auto_renew": True,
+                            "currency": clm_usd,
+                        },
+                        {
+                            "key": "terminated",
+                            "title": "Legacy Courier Supply Agreement",
+                            "contract_type": "procurement_supply",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "terminated",
+                            "execution_method": "wet_ink",
+                            "termination_reason": "Consolidated into master carrier agreement.",
+                            "terminated_at": clm_now - _clm_td(days=60),
+                            "total_contract_value": _clm_Dec("50000.00"),
+                            "currency": clm_usd,
+                        },
+                        {
+                            "key": "expired",
+                            "title": "FY2025 Audit Advisory Engagement",
+                            "contract_type": "service_agreement",
+                            "direction": "buy_side",
+                            "lifecycle_stage": "expired",
+                            "execution_method": "wet_ink",
+                            "effective_date": clm_today - _clm_td(days=400),
+                            "expiration_date": clm_today - _clm_td(days=35),
+                            "currency": clm_usd,
+                        },
+                        {
+                            "key": "archived",
+                            "title": "Historical Office Fit-Out Contract",
+                            "contract_type": "other",
+                            "direction": "internal",
+                            "lifecycle_stage": "archived",
+                            "execution_method": "wet_ink",
+                            "effective_date": clm_today - _clm_td(days=900),
+                            "expiration_date": clm_today - _clm_td(days=540),
+                            "currency": clm_usd,
+                        },
+                        {
+                            "key": "sell_sla",
+                            "title": "Enterprise Renewal Order — APAC",
+                            "contract_type": "renewal",
+                            "direction": "sell_side",
+                            "lifecycle_stage": "active",
+                            "execution_method": "adobe_sign",
+                            "external_envelope_id": f"as-env-{tenant.slug}-015",
+                            "external_envelope_status": "declined",
+                            "total_contract_value": _clm_Dec("135000.00"),
+                            "annual_contract_value": _clm_Dec("135000.00"),
+                            "effective_date": clm_today - _clm_td(days=300),
+                            "expiration_date": clm_today + _clm_td(days=45),
+                            "term_type": "fixed",
+                            "renewal_notice_days": 30,
+                            "currency": clm_usd,
+                        },
+                        {
+                            "key": "emp_ref",
+                            "title": "Executive Agreement DMS Copy",
+                            "contract_type": "employment",
+                            "direction": "internal",
+                            "lifecycle_stage": "active",
+                            "execution_method": "native_dms",
+                            "external_envelope_status": "voided",
+                            "effective_date": clm_today - _clm_td(days=90),
+                            "expiration_date": clm_today + _clm_td(days=85),
+                            "source_module": "hrm",
+                            "source_ref_number": "CTR-00001",
+                            "currency": clm_usd,
+                        },
+                    ]
+                    contracts_by_key = {}
+                    for spec in contract_specs:
+                        key = spec.pop("key")
+                        parent_key = spec.pop("parent_key", None)
+                        defaults = dict(spec)
+                        defaults["counterparty"] = clm_party
+                        defaults["owner"] = clm_owner
+                        defaults["legal_counsel"] = clm_owner
+                        defaults["org_unit"] = clm_org
+                        if parent_key and parent_key in contracts_by_key:
+                            defaults["parent_contract"] = contracts_by_key[parent_key]
+                        ct_obj, _ = ClmContract.objects.get_or_create(
+                            tenant=tenant,
+                            title=spec["title"],
+                            defaults=defaults,
+                        )
+                        contracts_by_key[key] = ct_obj
+
+                    round_specs = [
+                        {
+                            "contract_key": "amd",
+                            "round_number": 1,
+                            "clause_code": "IND-MASTER",
+                            "party_turn": "internal",
+                            "title": "Counterparty requests uncapped indemnity",
+                            "counterparty_contact_name": "Elena Vance",
+                            "counterparty_contact_email": "evance@counterparty.example",
+                            "playbook_position_used": "walk_away_breach",
+                            "deviation_risk": "critical",
+                            "baseline_text": "Mutual indemnity capped at 2x annual fees.",
+                            "proposed_text": "Supplier provides unlimited liability for all claims.",
+                            "change_rationale": "Counterparty legal pushed back on IP cap.",
+                            "status": "open",
+                            "opened_at": clm_now - _clm_td(hours=18),
+                            "responded_at": None,
+                        },
+                        {
+                            "contract_key": "amd",
+                            "round_number": 2,
+                            "clause_code": "LOL-STD",
+                            "party_turn": "internal",
+                            "title": "Propose Tier 1 24-month liability cap",
+                            "playbook_position_used": "fallback_tier_1",
+                            "deviation_risk": "medium",
+                            "baseline_text": "Aggregate liability capped at 12 months of fees paid.",
+                            "proposed_text": "Aggregate liability capped at 24 months of fees paid or payable.",
+                            "status": "internal_review",
+                            "opened_at": clm_now - _clm_td(hours=36),
+                            "responded_at": clm_now - _clm_td(hours=24),
+                        },
+                        {
+                            "contract_key": "msa",
+                            "round_number": 1,
+                            "clause_code": "IND-MASTER",
+                            "party_turn": "counterparty",
+                            "title": "Initial MSA redline sent externally",
+                            "playbook_position_used": "standard",
+                            "deviation_risk": "low",
+                            "baseline_text": "Each party indemnifies for third-party IP claims.",
+                            "proposed_text": "Each party indemnifies for third-party IP claims with 30-day notice.",
+                            "status": "sent_to_counterparty",
+                            "opened_at": clm_now - _clm_td(days=10),
+                            "responded_at": clm_now - _clm_td(days=9),
+                            "share": clm_share,
+                            "approval_workflow": clm_wf,
+                            "review_comment": clm_rev,
+                            "base_version": clm_ver_1,
+                            "revised_version": clm_ver_2,
+                        },
+                        {
+                            "contract_key": "msa",
+                            "round_number": 2,
+                            "clause_code": "PAY-NET30",
+                            "party_turn": "internal",
+                            "title": "Vendor asks for Net 15 payment",
+                            "playbook_position_used": "custom_deviation",
+                            "deviation_risk": "high",
+                            "baseline_text": "Payable within 30 days.",
+                            "proposed_text": "Payable within 15 days.",
+                            "status": "counterparty_response",
+                            "opened_at": clm_now - _clm_td(hours=48),
+                            "responded_at": clm_now - _clm_td(hours=12),
+                        },
+                        {
+                            "contract_key": "msa",
+                            "round_number": 3,
+                            "clause_code": "CONF-MUT",
+                            "party_turn": "internal",
+                            "title": "Accept 5-year mutual confidentiality",
+                            "playbook_position_used": "standard",
+                            "deviation_risk": "low",
+                            "status": "accepted",
+                            "opened_at": clm_now - _clm_td(hours=72),
+                            "responded_at": clm_now - _clm_td(hours=66),
+                            "decided_by": clm_owner,
+                        },
+                        {
+                            "contract_key": "sow",
+                            "round_number": 1,
+                            "clause_code": "LOL-STD",
+                            "party_turn": "internal",
+                            "title": "Reject waiver of consequential damages cap",
+                            "playbook_position_used": "fallback_tier_2",
+                            "deviation_risk": "high",
+                            "status": "rejected",
+                            "opened_at": clm_now - _clm_td(hours=50),
+                            "responded_at": clm_now - _clm_td(hours=30),
+                            "decided_by": clm_owner,
+                        },
+                        {
+                            "contract_key": "pending_approval",
+                            "round_number": 1,
+                            "clause_code": "TERM-CONV",
+                            "party_turn": "internal",
+                            "title": "Superseded early draft redline",
+                            "playbook_position_used": "standard",
+                            "deviation_risk": "low",
+                            "status": "superseded",
+                            "opened_at": clm_now - _clm_td(hours=96),
+                            "responded_at": clm_now - _clm_td(hours=70),
+                        },
+                    ]
+                    for spec in round_specs:
+                        c_obj = contracts_by_key[spec.pop("contract_key")]
+                        cl_code = spec.pop("clause_code", None)
+                        rnd_no = spec.pop("round_number")
+                        defaults = dict(spec)
+                        defaults["clause"] = clauses_by_code.get(cl_code) if cl_code else None
+                        defaults["counterparty_party"] = clm_party
+                        defaults["submitted_by"] = clm_owner
+                        ClmNegotiationRound.objects.get_or_create(
+                            tenant=tenant,
+                            contract=c_obj,
+                            round_number=rnd_no,
+                            defaults=defaults,
+                        )
+
+                    obligation_specs = [
+                        {
+                            "contract_key": "msa",
+                            "clause_code": "SLA-UPTIME",
+                            "title": "Quarterly SLA Uptime Report",
+                            "obligation_type": "sla_target",
+                            "responsible_party": "counterparty",
+                            "frequency": "quarterly",
+                            "due_date": clm_today - _clm_td(days=10),
+                            "notice_lead_days": 15,
+                            "sla_metric_target": "99.9% monthly uptime",
+                            "sla_actual_value": "99.72%",
+                            "risk_level": "high",
+                            "status": "in_progress",
+                            "task": clm_task,
+                        },
+                        {
+                            "contract_key": "msa",
+                            "title": "Annual Auto-Renewal Opt-Out Deadline",
+                            "obligation_type": "auto_renewal_opt_out",
+                            "responsible_party": "internal",
+                            "frequency": "annual",
+                            "due_date": clm_today + _clm_td(days=12),
+                            "notice_lead_days": 20,
+                            "risk_level": "high",
+                            "status": "pending",
+                        },
+                        {
+                            "contract_key": "sow",
+                            "title": "Phase 1 Milestone Delivery Sign-Off",
+                            "obligation_type": "deliverable",
+                            "responsible_party": "counterparty",
+                            "frequency": "one_time",
+                            "due_date": clm_today + _clm_td(days=10),
+                            "notice_lead_days": 7,
+                            "risk_level": "medium",
+                            "status": "pending",
+                            "evidence_document": clm_doc,
+                        },
+                        {
+                            "contract_key": "sow",
+                            "title": "Implementation Payment Milestone #2",
+                            "obligation_type": "payment_milestone",
+                            "responsible_party": "internal",
+                            "frequency": "one_time",
+                            "due_date": clm_today + _clm_td(days=20),
+                            "notice_lead_days": 10,
+                            "financial_exposure": _clm_Dec("40000.00"),
+                            "currency": clm_usd,
+                            "risk_level": "medium",
+                            "status": "at_risk",
+                        },
+                        {
+                            "contract_key": "msa",
+                            "title": "Cyber Insurance Certificate Renewal",
+                            "obligation_type": "insurance_cert",
+                            "responsible_party": "counterparty",
+                            "frequency": "annual",
+                            "due_date": clm_today - _clm_td(days=25),
+                            "notice_lead_days": 30,
+                            "risk_level": "low",
+                            "status": "completed",
+                            "completed_at": clm_now - _clm_td(days=26),
+                            "completed_by": clm_owner,
+                        },
+                        {
+                            "contract_key": "expiring_soon",
+                            "title": "Late Return Penalty Exposure",
+                            "obligation_type": "penalty_liquidated_damages",
+                            "responsible_party": "internal",
+                            "frequency": "one_time",
+                            "due_date": clm_today - _clm_td(days=5),
+                            "notice_lead_days": 15,
+                            "financial_exposure": _clm_Dec("25000.00"),
+                            "currency": clm_usd,
+                            "risk_level": "critical",
+                            "status": "breached",
+                        },
+                        {
+                            "contract_key": "executed",
+                            "clause_code": "DATA-GDPR",
+                            "title": "Sub-Processor Notification Audit",
+                            "obligation_type": "regulatory_compliance",
+                            "responsible_party": "mutual",
+                            "frequency": "semi_annual",
+                            "due_date": clm_today + _clm_td(days=45),
+                            "notice_lead_days": 15,
+                            "financial_exposure": _clm_Dec("12000.00"),
+                            "currency": clm_eur,
+                            "risk_level": "medium",
+                            "status": "waived",
+                        },
+                        {
+                            "contract_key": "msa",
+                            "title": "Renewal Notice Review Reminder",
+                            "obligation_type": "renewal_notice",
+                            "responsible_party": "internal",
+                            "frequency": "annual",
+                            "due_date": clm_today + _clm_td(days=15),
+                            "notice_lead_days": 30,
+                            "risk_level": "medium",
+                            "status": "pending",
+                        },
+                        {
+                            "contract_key": "evergreen",
+                            "clause_code": "CONF-MUT",
+                            "title": "Return Confidential Data on Termination",
+                            "obligation_type": "confidentiality_return",
+                            "responsible_party": "mutual",
+                            "frequency": "event_triggered",
+                            "due_date": None,
+                            "financial_exposure": None,
+                            "risk_level": "low",
+                            "status": "pending",
+                        },
+                    ]
+                    for spec in obligation_specs:
+                        c_obj = contracts_by_key[spec.pop("contract_key")]
+                        cl_code = spec.pop("clause_code", None)
+                        defaults = dict(spec)
+                        defaults["clause"] = clauses_by_code.get(cl_code) if cl_code else None
+                        defaults["owner"] = clm_owner
+                        defaults["owner_role"] = clm_role
+                        defaults["org_unit"] = clm_org
+                        ClmObligation.objects.get_or_create(
+                            tenant=tenant,
+                            contract=c_obj,
+                            title=spec["title"],
+                            defaults=defaults,
+                        )
+
+                    for c_obj in contracts_by_key.values():
+                        recompute_contract_risk(c_obj, save=True)
 
                 self.stdout.write(self.style.SUCCESS(f"Successfully processed Document Management seeding for '{tenant.slug}'."))
 
