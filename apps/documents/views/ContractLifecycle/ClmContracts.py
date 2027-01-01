@@ -309,7 +309,9 @@ def clm_contract_detail(request, pk):
     allowed_envelope_statuses = ALLOWED_ENVELOPE_TRANSITIONS.get(obj.external_envelope_status, ())
 
     stage_form = ClmContractStageForm()
-    envelope_form = ClmContractEnvelopeForm(instance=obj, tenant=request.tenant)
+    envelope_form = ClmContractEnvelopeForm(
+        instance=obj, tenant=request.tenant, can_edit_esign_connector=is_admin
+    )
 
     return render(
         request,
@@ -338,22 +340,52 @@ def clm_contract_detail(request, pk):
 @login_required
 def clm_contract_edit(request, pk):
     obj = documents_object(request, ClmContract, pk)
+    is_admin = _is_clm_admin(request.user)
     if request.method == "POST":
-        form = ClmContractForm(request.POST, instance=obj, tenant=request.tenant)
+        if not is_admin and "esign_connector" in request.POST:
+            raw_connector = (request.POST.get("esign_connector") or "").strip()
+            orig_connector = str(obj.esign_connector_id or "")
+            if raw_connector != orig_connector:
+                return HttpResponseForbidden("Only tenant admins may change or override the eSignature connector.")
+        form = ClmContractForm(
+            request.POST,
+            instance=obj,
+            tenant=request.tenant,
+            can_edit_esign_connector=is_admin,
+        )
         if form.is_valid():
             with transaction.atomic():
-                updated = form.save()
+                locked = (
+                    ClmContract.objects.select_for_update()
+                    .filter(tenant=request.tenant, pk=obj.pk)
+                    .first()
+                )
+                if locked is None:
+                    messages.error(request, "Contract not found.")
+                    return redirect("documents:clm_contract_list")
+                if not is_admin and "esign_connector" in request.POST:
+                    raw_connector = (request.POST.get("esign_connector") or "").strip()
+                    if raw_connector != str(locked.esign_connector_id or ""):
+                        return HttpResponseForbidden(
+                            "Only tenant admins may change or override the eSignature connector."
+                        )
+                allowed_fields = list(form.fields.keys())
+                for field_name in allowed_fields:
+                    setattr(locked, field_name, form.cleaned_data[field_name])
+                locked.save(update_fields=[*allowed_fields, "notice_deadline", "risk_tier", "updated_at"])
                 write_audit_log(
                     request.user,
-                    updated,
+                    locked,
                     "update",
-                    changes={"title": updated.title, "contract_type": updated.contract_type},
+                    changes={"title": locked.title, "contract_type": locked.contract_type},
                     tenant=request.tenant,
                 )
-            messages.success(request, f"Contract {updated.number} updated.")
-            return redirect("documents:clm_contract_detail", pk=updated.pk)
+            messages.success(request, f"Contract {locked.number} updated.")
+            return redirect("documents:clm_contract_detail", pk=locked.pk)
     else:
-        form = ClmContractForm(instance=obj, tenant=request.tenant)
+        form = ClmContractForm(
+            instance=obj, tenant=request.tenant, can_edit_esign_connector=is_admin
+        )
 
     return render(
         request,
@@ -362,6 +394,7 @@ def clm_contract_edit(request, pk):
             "form": form,
             "obj": obj,
             "is_edit": True,
+            "is_clm_admin": is_admin,
             "title": f"Edit {obj.number}",
             "cancel_url": reverse("documents:clm_contract_detail", kwargs={"pk": obj.pk}),
         },
@@ -630,44 +663,52 @@ def clm_contract_transition(request, pk):
 @login_required
 @require_POST
 def clm_contract_update_envelope(request, pk):
-    obj = documents_object(request, ClmContract, pk)
-    original_connector_id = obj.esign_connector_id
-    original_status = obj.external_envelope_status
-    form = ClmContractEnvelopeForm(request.POST, instance=obj, tenant=request.tenant)
-    if not form.is_valid():
-        err_bits = [f"{k}: {', '.join(v)}" for k, v in form.errors.items()]
-        messages.error(request, "Could not update envelope metadata. " + " | ".join(err_bits))
-        return redirect("documents:clm_contract_detail", pk=obj.pk)
-
-    new_connector = form.cleaned_data.get("esign_connector")
-    new_connector_id = new_connector.pk if new_connector is not None else None
-    if new_connector_id != original_connector_id and not _is_clm_admin(request.user):
-        return HttpResponseForbidden("Only tenant admins may change or override the eSignature connector.")
-
+    is_admin = _is_clm_admin(request.user)
     with transaction.atomic():
-        updated = form.save(commit=False)
-        now = timezone.now()
-        update_fields = [
-            "execution_method",
-            "esign_connector",
-            "external_envelope_id",
-            "external_envelope_status",
-            "external_signing_url",
-            "certificate_document",
-            "updated_at",
-        ]
-        if updated.external_envelope_status == "sent" and updated.sent_for_signature_at is None:
-            updated.sent_for_signature_at = now
-            update_fields.append("sent_for_signature_at")
-        if updated.external_envelope_status == "completed" and updated.executed_at is None:
-            updated.executed_at = now
-            update_fields.append("executed_at")
-        updated.save(update_fields=update_fields)
+        obj = documents_object(
+            request,
+            ClmContract,
+            pk,
+            queryset=ClmContract.objects.select_for_update(),
+        )
+        original_connector_id = obj.esign_connector_id
+        original_status = obj.external_envelope_status
+        if not is_admin and "esign_connector" in request.POST:
+            raw_connector = (request.POST.get("esign_connector") or "").strip()
+            if raw_connector != str(original_connector_id or ""):
+                return HttpResponseForbidden(
+                    "Only tenant admins may change or override the eSignature connector."
+                )
 
-        if updated.external_envelope_status == "sent" and original_status != "sent":
+        form = ClmContractEnvelopeForm(
+            request.POST,
+            instance=obj,
+            tenant=request.tenant,
+            can_edit_esign_connector=is_admin,
+        )
+        if not form.is_valid():
+            err_bits = [f"{k}: {', '.join(v)}" for k, v in form.errors.items()]
+            messages.error(request, "Could not update envelope metadata. " + " | ".join(err_bits))
+            return redirect("documents:clm_contract_detail", pk=obj.pk)
+
+        allowed_fields = list(form.fields.keys())
+        for field_name in allowed_fields:
+            setattr(obj, field_name, form.cleaned_data[field_name])
+
+        now = timezone.now()
+        update_fields = [*allowed_fields, "updated_at"]
+        if obj.external_envelope_status == "sent" and obj.sent_for_signature_at is None:
+            obj.sent_for_signature_at = now
+            update_fields.append("sent_for_signature_at")
+        if obj.external_envelope_status == "completed" and obj.executed_at is None:
+            obj.executed_at = now
+            update_fields.append("executed_at")
+        obj.save(update_fields=update_fields)
+
+        if obj.external_envelope_status == "sent" and original_status != "sent":
             audit_verb = "send_sign"
             doc_event = "contract_sent_for_sign"
-        elif updated.external_envelope_status == "completed" and original_status != "completed":
+        elif obj.external_envelope_status == "completed" and original_status != "completed":
             audit_verb = "execute"
             doc_event = "contract_executed"
         else:
@@ -676,31 +717,31 @@ def clm_contract_update_envelope(request, pk):
 
         write_audit_log(
             request.user,
-            updated,
+            obj,
             audit_verb,
             changes={
                 "from_envelope_status": original_status,
-                "to_envelope_status": updated.external_envelope_status,
-                "execution_method": updated.execution_method,
+                "to_envelope_status": obj.external_envelope_status,
+                "execution_method": obj.execution_method,
             },
             tenant=request.tenant,
         )
         log_document_event(
             request.tenant,
             doc_event,
-            document=updated.document,
-            version=updated.active_version,
+            document=obj.document,
+            version=obj.active_version,
             actor=request.user,
             request=request,
             details={
-                "contract_number": updated.number,
-                "envelope_status": updated.external_envelope_status,
-                "execution_method": updated.execution_method,
-                "external_envelope_id": updated.external_envelope_id,
+                "contract_number": obj.number,
+                "envelope_status": obj.external_envelope_status,
+                "execution_method": obj.execution_method,
+                "external_envelope_id": obj.external_envelope_id,
             },
         )
-    messages.success(request, f"Envelope metadata updated for {updated.number}.")
-    return redirect("documents:clm_contract_detail", pk=updated.pk)
+    messages.success(request, f"Envelope metadata updated for {obj.number}.")
+    return redirect("documents:clm_contract_detail", pk=obj.pk)
 
 
 @login_required
