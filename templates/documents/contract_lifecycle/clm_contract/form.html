@@ -153,9 +153,14 @@
                         {% if form.execution_method.errors %}<div class="form-error">{{ form.execution_method.errors.0 }}</div>{% endif %}
                     </div>
                     <div class="form-group mb-0">
+                        {% if "esign_connector" in form.fields %}
                         <label class="form-label" for="{{ form.esign_connector.id_for_label }}">eSignature Connector</label>
                         {{ form.esign_connector }}
                         {% if form.esign_connector.errors %}<div class="form-error">{{ form.esign_connector.errors.0 }}</div>{% endif %}
+                        {% else %}
+                        <div class="form-label">eSignature Connector <span class="text-xs text-muted">(admin only)</span></div>
+                        <div class="form-input w-full bg-slate-50 dark:bg-slate-900 text-muted">{% if obj and obj.esign_connector %}{{ obj.esign_connector.name }}{% else %}—{% endif %}</div>
+                        {% endif %}
                     </div>
                     <div class="form-group mb-0">
                         <label class="form-label" for="{{ form.external_envelope_id.id_for_label }}">External Envelope ID</label>
