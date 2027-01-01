@@ -179,6 +179,7 @@ class FormDocumentRule(TenantNumbered):
             models.Index(fields=["tenant", "form"], name="doc_dfgn_tnt_frm_idx"),
             models.Index(fields=["tenant", "trigger_event"], name="doc_dfgn_tnt_trg_idx"),
             models.Index(fields=["tenant", "is_active"], name="doc_dfgn_tnt_act_idx"),
+            models.Index(fields=["tenant", "form", "trigger_event"], name="doc_dfgn_tnt_frm_trg_idx"),
         ]
 
     def __str__(self):
