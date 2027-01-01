@@ -3567,7 +3567,13 @@ class Command(BaseCommand):
                         view_count=15,
                         start_count=10,
                     )
-                    f_protected.set_passcode("demo2027")
+                    import secrets
+                    from django.conf import settings as _dj_settings
+
+                    if _dj_settings.DEBUG:
+                        f_protected.set_passcode("demo2027")
+                    else:
+                        f_protected.set_passcode(secrets.token_urlsafe(18))
                     f_protected.full_clean()
                     f_protected.save()
 
@@ -3815,7 +3821,7 @@ class Command(BaseCommand):
                             last_field_interacted="annual_value" if sts == "draft" else "",
                             offline_client_id=off_id,
                             submitter_user=ef_owner if chn == "internal_staff" else None,
-                            submitter_party=ef_party if idx == 1 else None,
+                            submitter_party=ef_party if idx in (1, 14) else None,
                             submitter_name=name,
                             submitter_email=email,
                             consent_captured=(frm.pk == f_protected.pk or idx == 1),
@@ -3846,10 +3852,20 @@ class Command(BaseCommand):
                         if idx == 1:
                             first_completed_sub = sub
 
+                    from django.db.models import Count as _EfCount
+
+                    sub_counts = {
+                        row["form_id"]: row["c"]
+                        for row in ElectronicFormSubmission.objects.filter(
+                            tenant=tenant,
+                            form__in=(f_vendor, f_kiosk, f_protected),
+                        )
+                        .exclude(status="draft")
+                        .values("form_id")
+                        .annotate(c=_EfCount("id"))
+                    }
                     for frm in (f_vendor, f_kiosk, f_protected):
-                        frm.submission_count = ElectronicFormSubmission.objects.filter(
-                            tenant=tenant, form=frm
-                        ).exclude(status="draft").count()
+                        frm.submission_count = sub_counts.get(frm.pk, 0)
                         frm.save(update_fields=["submission_count", "updated_at"])
 
                     if first_completed_sub is not None:
