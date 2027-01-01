@@ -297,7 +297,7 @@ def clm_negotiation_round_edit(request, pk):
             "obj": obj,
             "is_edit": True,
             "title": f"Edit {obj.number}",
-            "cancel_url": reverse("documents:clm_negotiation_round_detail", pk=obj.pk),
+            "cancel_url": reverse("documents:clm_negotiation_round_detail", kwargs={"pk": obj.pk}),
         },
     )
 
@@ -325,12 +325,6 @@ def clm_negotiation_round_delete(request, pk):
 @require_POST
 def clm_negotiation_round_decision(request, pk):
     form = ClmNegotiationDecisionForm(request.POST)
-    if not form.is_valid():
-        messages.error(request, "Invalid decision request.")
-        return redirect("documents:clm_negotiation_round_detail", pk=pk)
-
-    target_status = form.cleaned_data["target_status"]
-    decision_notes = (form.cleaned_data.get("decision_notes") or "").strip()
 
     with transaction.atomic():
         obj = documents_object(
@@ -339,6 +333,12 @@ def clm_negotiation_round_decision(request, pk):
             pk,
             queryset=ClmNegotiationRound.objects.select_for_update().select_related("contract"),
         )
+        if not form.is_valid():
+            messages.error(request, "Invalid decision request.")
+            return redirect("documents:clm_negotiation_round_detail", pk=obj.pk)
+
+        target_status = form.cleaned_data["target_status"]
+        decision_notes = (form.cleaned_data.get("decision_notes") or "").strip()
         allowed = ALLOWED_ROUND_TRANSITIONS.get(obj.status, ())
         if target_status not in allowed:
             messages.error(request, f"Cannot move round from {obj.get_status_display()} to {target_status}.")
