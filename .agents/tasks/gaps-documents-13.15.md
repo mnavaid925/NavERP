@@ -85,3 +85,10 @@
 - **Waiting For / Blocked On:** In-app analytics uses live SQL aggregations and filtered admin-only CSV/JSON exports (`<= 2000` rows per request). External BI/warehouse streaming requires CDC/ETL pipeline infrastructure.
 - **Done When:**
   - Incremental tenant-scoped submission snapshots stream to the target BI warehouse with PII masking rules and verified reconciliation against `compute_form_analytics`.
+
+### `GAP-documents-13.15-12` — Non-admin `org_unit` workflow step assignment fails closed (`accounts.User` lacks `org_unit` FK)
+- **Status:** `[ ]` open
+- **Owner:** `apps/accounts` / `apps/documents` (`13.15` workflow step authorization)
+- **Waiting For / Blocked On:** `accounts.User` (`apps/accounts/models.py`) has no `org_unit` attribute; `_user_can_act_on_step` in `apps/documents/views/ElectronicForms/ElectronicFormSubmissions.py` checks `getattr(user, "org_unit_id", None)`, so `assignment_mode="org_unit"` safely fails closed for non-admin users (tenant admins retain override access). Observed during Phase 6 Step 6.2d security testing (`test_electronic_forms_security.py`).
+- **Done When:**
+  - User-to-`core.OrgUnit` membership is resolved via `core.Employment` (or a canonical `OrgUnit` link), `_user_can_act_on_step` authorizes matching active department members on `assignment_mode="org_unit"`, and `test_electronic_forms_security.py` asserts both matching member allow and non-member deny.
