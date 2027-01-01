@@ -397,37 +397,37 @@ All mounted under `/documents/` with `app_name = "documents"`. Literal segments 
 
 ### 5.1 ElectronicForm views
 - **`electronic_form_list`** (`templates/documents/electronic_forms/electronic_form/list.html`):
-  `forms_list` (page object / rows), `page_obj`, `total_count`, `status_choices`, `category_choices`, `departments`, `stats` (`total`, `published`, `draft`, `kiosk_enabled`, `total_submissions`).
+  `forms_list` (page object / rows), `page_obj`, `total_count`, `status_choices`, `category_choices`, `departments`, `stats` (`total`, `published`, `draft`, `kiosk_enabled`, `total_submissions`), filter-echo keys `q`, `status`, `category`, `department`.
 - **`electronic_form_create` / `electronic_form_edit`** (`templates/documents/electronic_forms/electronic_form/form.html`):
   `form`, `obj` (None on create, instance on edit), `is_edit`, `title`, `cancel_url`.
 - **`electronic_form_detail`** (`templates/documents/electronic_forms/electronic_form/detail.html`):
-  `obj`, `token_once` (pop-once from session `_ef_token_reveal` when `pk == obj.pk`), `passcode_form`, `doc_rules`, `workflow_steps`, `recent_submissions`, `field_count`, `rule_count`, `step_count`, `submission_stats` (`total`, `submitted`, `pending_approval`, `completed`), `public_intake_url`, `kiosk_intake_url`.
+  `obj`, `token_once` (pop-once from session `_ef_token_reveal` when `pk == obj.pk`), `passcode_form`, `doc_rules`, `workflow_steps`, `recent_submissions`, `field_count`, `rule_count`, `step_count`, `submission_stats` (`total`, `submitted`, `pending_approval`, `completed`), `public_intake_url` (admin-only), `kiosk_intake_url` (admin-only), `public_token_prefix`, `is_form_admin`.
 - **`electronic_form_builder`** (`templates/documents/electronic_forms/electronic_form/builder.html`):
   `obj`, `schema_json_str`, `logic_rules_json_str`, `theme_config_json_str`, `field_types`, `supported_operators`, `layout_modes`.
 - **`electronic_form_preview`** (`templates/documents/electronic_forms/electronic_form/preview.html`):
   `obj`, `fields`, `logic_rules`, `theme_config`, `preview_result` (dict or None on GET), `submitted_values` (dict).
 - **`electronic_form_public_intake`** (`templates/documents/electronic_forms/electronic_form/public_intake.html`):
-  `obj`, `fields`, `logic_rules`, `theme_config`, `passcode_required`, `passcode_error`, `window_closed`, `cap_reached`, `rate_limited`, `submitted_ok`, `submission_ref`, `resume_token_once`, `validation_errors`, `submitted_values`, `is_kiosk` (False).
+  `obj`, `fields`, `logic_rules`, `theme_config`, `passcode_required`, `passcode_error`, `window_closed`, `cap_reached`, `rate_limited`, `submitted_ok`, `submission_ref`, `collision_generic`, `resume_token_once`, `validation_errors`, `submitted_values`, `submitter_name`, `submitter_email`, `consent_captured`, `is_kiosk` (False), `started_at_iso` (signed token).
 - **`electronic_form_kiosk_intake`** (`templates/documents/electronic_forms/electronic_form/kiosk_intake.html`):
   Same keys as `electronic_form_public_intake` with `is_kiosk` (True), `auto_reset_seconds`, `idle_timeout_seconds`, `kiosk_device_name`.
 
 ### 5.2 ElectronicFormSubmission views
 - **`electronic_form_submission_list`** (`templates/documents/electronic_forms/electronic_form_submission/list.html`):
-  `submissions`, `page_obj`, `total_count`, `forms_qs`, `status_choices`, `channel_choices`, `validation_status_choices`, `stats` (`total`, `submitted`, `pending_approval`, `approved`, `rejected`, `completed`, `invalid`).
+  `submissions`, `page_obj`, `total_count`, `forms_qs`, `status_choices`, `channel_choices`, `validation_status_choices`, `stats` (`total`, `submitted`, `pending_approval`, `approved`, `rejected`, `completed`, `invalid`), `is_form_admin`, filter-echo keys `q`, `form_param`, `submission_channel`, `status`, `validation_status`, `date_from`, `date_to`.
 - **`electronic_form_submission_create` / `electronic_form_submission_edit`** (`templates/documents/electronic_forms/electronic_form_submission/form.html`):
   `form`, `obj`, `is_edit`, `title`, `cancel_url`.
 - **`electronic_form_submission_detail`** (`templates/documents/electronic_forms/electronic_form_submission/detail.html`):
-  `obj`, `schema_fields`, `response_items` (list of `{key, label, value, skipped}`), `computed_items`, `validation_errors`, `step_history`, `active_step`, `is_step_overdue`, `integrity_valid` (`True`/`False`/`None`), `resume_token_once`, `matching_rules`, `doc_rules`, `step_actions` (list of allowed transitions).
+  `obj`, `schema_fields`, `response_items` (list of `{key, label, value, skipped}`), `computed_items`, `validation_errors`, `step_history`, `active_step`, `is_step_overdue`, `integrity_valid` (`True`/`False`/`None`), `resume_token_once`, `matching_rules`, `doc_rules`, `step_actions` (list of allowed transitions filtered by status, self-approval block, and assignee authorization), `can_edit_submission`, `can_generate_doc`, `is_form_admin`.
 - **`electronic_form_submission_resume`** (`templates/documents/electronic_forms/electronic_form_submission/resume.html`):
-  `obj`, `form_obj`, `fields`, `logic_rules`, `theme_config`, `submitted_values`, `validation_errors`, `resumed_ok`, `submitted_ok`, `submission_ref`.
+  `obj`, `form_obj`, `fields`, `logic_rules`, `theme_config`, `submitted_values`, `consent_captured`, `validation_errors`, `passcode_required`, `passcode_error`, `window_closed`, `cap_reached`, `rate_limited`, `resumed_ok`, `submitted_ok`, `submission_ref`.
 - **`form_approval_inbox`** (`templates/documents/electronic_forms/approval_inbox/list.html`):
-  `queue`, `page_obj`, `total_count`, `forms_qs`, `status_choices`, `overdue_count`, `pending_count`, `changes_requested_count`.
+  `queue`, `page_obj`, `total_count`, `forms_qs`, `status_choices`, `overdue_count`, `pending_count`, `changes_requested_count`, filter-echo keys `q`, `form_param`, `status`.
 - **`electronic_form_analytics`** (`templates/documents/electronic_forms/analytics/index.html`):
-  `analytics` (dict from `compute_form_analytics`), `forms_qs`, `selected_form`, `date_from`, `date_to`, `channel_rows`, `status_rows`, `field_completion_rows`, `dropoff_rows`, `trend_rows`.
+  `analytics` (dict from `compute_form_analytics`, incl. `conversion_suppressed_by_date`), `forms_qs`, `selected_form`, `date_from`, `date_to`, `channel_rows`, `status_rows`, `field_completion_rows`, `dropoff_rows`, `trend_rows`, `form_param`, `is_form_admin`.
 
 ### 5.3 FormDocumentRule views
 - **`form_document_rule_list`** (`templates/documents/electronic_forms/form_document_rule/list.html`):
-  `rules`, `page_obj`, `total_count`, `forms_qs`, `trigger_choices`, `output_mode_choices`, `output_format_choices`, `stats` (`total`, `active`, `auto_record`, `auto_process`).
+  `rules`, `page_obj`, `total_count`, `forms_qs`, `trigger_choices`, `output_mode_choices`, `output_format_choices`, `stats` (`total`, `active`, `auto_record`, `auto_process`), filter-echo keys `q`, `form_param`, `trigger_event`, `output_mode`, `output_format`, `is_active`.
 - **`form_document_rule_create` / `form_document_rule_edit`** (`templates/documents/electronic_forms/form_document_rule/form.html`):
   `form`, `obj`, `is_edit`, `title`, `cancel_url`.
 - **`form_document_rule_detail`** (`templates/documents/electronic_forms/form_document_rule/detail.html`):
@@ -435,7 +435,7 @@ All mounted under `/documents/` with `app_name = "documents"`. Literal segments 
 
 ### 5.4 FormWorkflowStep views
 - **`form_workflow_step_list`** (`templates/documents/electronic_forms/form_workflow_step/list.html`):
-  `steps`, `page_obj`, `total_count`, `forms_qs`, `step_type_choices`, `assignment_mode_choices`, `stats` (`total`, `active`, `required`, `with_sla`).
+  `steps`, `page_obj`, `total_count`, `forms_qs`, `step_type_choices`, `assignment_mode_choices`, `stats` (`total`, `active`, `required`, `with_sla`), filter-echo keys `q`, `form_param`, `step_type`, `assignment_mode`, `is_active`.
 - **`form_workflow_step_create` / `form_workflow_step_edit`** (`templates/documents/electronic_forms/form_workflow_step/form.html`):
   `form`, `obj`, `is_edit`, `title`, `cancel_url`.
 - **`form_workflow_step_detail`** (`templates/documents/electronic_forms/form_workflow_step/detail.html`):
