@@ -2073,3 +2073,744 @@ def electronic_forms_other_tenant_submission(db, tenant_b, admin_b, electronic_f
         submitter_email="admin@globex.com",
         completion_seconds=60,
     )
+
+
+# ===== 13.16 Contract Lifecycle Management (CLM) =====
+
+CLM_MODEL_FIELDS = {
+    "ClmClause": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "code",
+        "title",
+        "category",
+        "jurisdiction",
+        "governing_law",
+        "applicable_contract_types",
+        "preferred_text",
+        "fallback_tier_1_text",
+        "fallback_tier_2_text",
+        "walk_away_position",
+        "guidance_notes",
+        "risk_level",
+        "deviation_triggers",
+        "version",
+        "status",
+        "is_pre_approved",
+        "is_mandatory",
+        "is_locked",
+        "effective_from",
+        "superseded_at",
+        "usage_count",
+        "parent_clause",
+        "template_section",
+        "owner",
+        "approved_by",
+        "escalation_role",
+    ),
+    "ClmContract": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "title",
+        "contract_type",
+        "direction",
+        "lifecycle_stage",
+        "execution_method",
+        "external_envelope_id",
+        "external_envelope_status",
+        "external_signing_url",
+        "governing_law",
+        "jurisdiction",
+        "total_contract_value",
+        "annual_contract_value",
+        "effective_date",
+        "expiration_date",
+        "term_type",
+        "auto_renew",
+        "renewal_term_months",
+        "renewal_notice_days",
+        "notice_deadline",
+        "risk_score",
+        "risk_tier",
+        "selected_clauses_json",
+        "assembly_notes",
+        "termination_reason",
+        "source_module",
+        "source_ref_number",
+        "submitted_for_review_at",
+        "negotiation_started_at",
+        "approved_at",
+        "sent_for_signature_at",
+        "executed_at",
+        "terminated_at",
+        "parent_contract",
+        "document",
+        "active_version",
+        "template",
+        "draft",
+        "intake_submission",
+        "approval_workflow",
+        "esign_connector",
+        "certificate_document",
+        "counterparty",
+        "org_unit",
+        "owner",
+        "legal_counsel",
+        "currency",
+        "payment_term",
+    ),
+    "ClmNegotiationRound": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "contract",
+        "clause",
+        "round_number",
+        "party_turn",
+        "title",
+        "counterparty_party",
+        "counterparty_contact_name",
+        "counterparty_contact_email",
+        "playbook_position_used",
+        "deviation_risk",
+        "baseline_text",
+        "proposed_text",
+        "diff_summary",
+        "change_rationale",
+        "status",
+        "opened_at",
+        "responded_at",
+        "turnaround_hours",
+        "decision_notes",
+        "submitted_by",
+        "decided_by",
+        "base_version",
+        "revised_version",
+        "share",
+        "approval_workflow",
+        "review_comment",
+    ),
+    "ClmObligation": (
+        "id",
+        "tenant",
+        "created_at",
+        "updated_at",
+        "number",
+        "contract",
+        "clause",
+        "title",
+        "description",
+        "obligation_type",
+        "responsible_party",
+        "frequency",
+        "due_date",
+        "next_review_date",
+        "notice_lead_days",
+        "alert_trigger_date",
+        "sla_metric_target",
+        "sla_actual_value",
+        "financial_exposure",
+        "risk_level",
+        "status",
+        "completed_at",
+        "recurrence_count",
+        "evidence_notes",
+        "notes",
+        "owner",
+        "owner_role",
+        "org_unit",
+        "currency",
+        "completed_by",
+        "evidence_document",
+        "task",
+    ),
+}
+
+CLM_FORM_FIELDS = {
+    "ClmClauseForm": (
+        "code",
+        "title",
+        "category",
+        "jurisdiction",
+        "governing_law",
+        "applicable_contract_types",
+        "preferred_text",
+        "fallback_tier_1_text",
+        "fallback_tier_2_text",
+        "walk_away_position",
+        "guidance_notes",
+        "risk_level",
+        "deviation_triggers",
+        "version",
+        "is_pre_approved",
+        "is_mandatory",
+        "effective_from",
+        "parent_clause",
+        "template_section",
+        "escalation_role",
+    ),
+    "ClmContractForm": (
+        "title",
+        "contract_type",
+        "direction",
+        "execution_method",
+        "external_envelope_id",
+        "external_signing_url",
+        "governing_law",
+        "jurisdiction",
+        "total_contract_value",
+        "annual_contract_value",
+        "effective_date",
+        "expiration_date",
+        "term_type",
+        "auto_renew",
+        "renewal_term_months",
+        "renewal_notice_days",
+        "assembly_notes",
+        "source_module",
+        "source_ref_number",
+        "parent_contract",
+        "document",
+        "active_version",
+        "template",
+        "draft",
+        "intake_submission",
+        "approval_workflow",
+        "esign_connector",
+        "certificate_document",
+        "counterparty",
+        "org_unit",
+        "legal_counsel",
+        "currency",
+        "payment_term",
+    ),
+    "ClmContractEnvelopeForm": (
+        "execution_method",
+        "esign_connector",
+        "external_envelope_id",
+        "external_envelope_status",
+        "external_signing_url",
+        "certificate_document",
+    ),
+    "ClmNegotiationRoundForm": (
+        "contract",
+        "clause",
+        "party_turn",
+        "title",
+        "counterparty_party",
+        "counterparty_contact_name",
+        "counterparty_contact_email",
+        "playbook_position_used",
+        "deviation_risk",
+        "baseline_text",
+        "proposed_text",
+        "change_rationale",
+        "base_version",
+        "revised_version",
+        "share",
+        "approval_workflow",
+        "review_comment",
+    ),
+    "ClmObligationForm": (
+        "contract",
+        "clause",
+        "title",
+        "description",
+        "obligation_type",
+        "responsible_party",
+        "frequency",
+        "due_date",
+        "next_review_date",
+        "notice_lead_days",
+        "sla_metric_target",
+        "sla_actual_value",
+        "financial_exposure",
+        "currency",
+        "risk_level",
+        "owner",
+        "owner_role",
+        "org_unit",
+        "evidence_document",
+        "evidence_notes",
+        "task",
+        "notes",
+    ),
+}
+
+CLM_URL_NAMES = (
+    # ClmClause (6)
+    "clm_clause_list",
+    "clm_clause_create",
+    "clm_clause_detail",
+    "clm_clause_edit",
+    "clm_clause_delete",
+    "clm_clause_transition",
+    # ClmContract / Dashboard / Execution Queue (11)
+    "clm_dashboard",
+    "clm_dashboard_export",
+    "clm_execution_queue",
+    "clm_contract_list",
+    "clm_contract_create",
+    "clm_contract_detail",
+    "clm_contract_edit",
+    "clm_contract_delete",
+    "clm_contract_assemble",
+    "clm_contract_transition",
+    "clm_contract_update_envelope",
+    # ClmNegotiationRound (6)
+    "clm_negotiation_round_list",
+    "clm_negotiation_round_create",
+    "clm_negotiation_round_detail",
+    "clm_negotiation_round_edit",
+    "clm_negotiation_round_delete",
+    "clm_negotiation_round_decision",
+    # ClmObligation (6)
+    "clm_obligation_list",
+    "clm_obligation_create",
+    "clm_obligation_detail",
+    "clm_obligation_edit",
+    "clm_obligation_delete",
+    "clm_obligation_transition",
+)
+
+
+def _clm_create_party(tenant, name: str, tax_id: str = ""):
+    from apps.core.models import Party
+
+    obj, _ = Party.objects.get_or_create(
+        tenant=tenant,
+        name=name,
+        defaults={"kind": "organization", "tax_id": tax_id},
+    )
+    return obj
+
+
+@pytest.fixture
+def clm_currency_usd(db):
+    """Global USD Currency fixture (shared across tenants)."""
+    from apps.accounting.models import Currency
+
+    obj, _ = Currency.objects.get_or_create(
+        code="USD",
+        defaults={"name": "US Dollar", "symbol": "$", "is_active": True},
+    )
+    return obj
+
+
+@pytest.fixture
+def clm_currency_eur(db):
+    """Global EUR Currency fixture (shared across tenants)."""
+    from apps.accounting.models import Currency
+
+    obj, _ = Currency.objects.get_or_create(
+        code="EUR",
+        defaults={"name": "Euro", "symbol": "€", "is_active": True},
+    )
+    return obj
+
+
+@pytest.fixture
+def clm_payment_term(db, tenant_a):
+    """Tenant-scoped Net 30 PaymentTerm fixture for tenant_a."""
+    from apps.accounting.models import PaymentTerm
+
+    obj, _ = PaymentTerm.objects.get_or_create(
+        tenant=tenant_a,
+        name="Net 30",
+        defaults={"days_due": 30, "is_active": True},
+    )
+    return obj
+
+
+@pytest.fixture
+def clm_esign_connector(db, tenant_a, admin_user):
+    """eSignature DocuSign DocumentExternalConnector for tenant_a."""
+    obj = DocumentExternalConnector(
+        tenant=tenant_a,
+        name="CLM DocuSign eSignature Connector",
+        connector_family="esignature",
+        provider="docusign",
+        auth_mode="oauth2",
+        sync_direction="bidirectional",
+        status="connected",
+        base_url="https://docusign.example.com/restapi",
+        conflict_policy="dms_wins",
+        is_sandbox=True,
+        owner=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_other_connector(db, tenant_a, admin_user):
+    """Non-eSignature ERP SAP DocumentExternalConnector for family rejection tests."""
+    obj = DocumentExternalConnector(
+        tenant=tenant_a,
+        name="CLM SAP ERP Connector",
+        connector_family="erp",
+        provider="sap",
+        auth_mode="oauth2",
+        sync_direction="bidirectional",
+        status="connected",
+        base_url="https://sap-clm.example.com/odata/v4",
+        conflict_policy="dms_wins",
+        is_sandbox=True,
+        owner=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_party(db, tenant_a):
+    """Primary tenant_a counterparty Party for CLM contracts."""
+    return _clm_create_party(tenant_a, "Northwind Partner LLC", tax_id="US-12-3456789")
+
+
+@pytest.fixture
+def clm_globex_party(db, tenant_b):
+    """Foreign tenant_b counterparty Party for cross-tenant IDOR tests."""
+    return _clm_create_party(tenant_b, "Globex Vendor Inc", tax_id="US-98-7654321")
+
+
+@pytest.fixture
+def clm_clause(db, tenant_a, admin_user):
+    """Draft unlocked tenant_a ClmClause."""
+    from apps.documents.models.ContractLifecycle.ClmClauses import ClmClause
+
+    obj = ClmClause(
+        tenant=tenant_a,
+        code="CLM-CONF-01",
+        title="Mutual Confidentiality Clause",
+        category="confidentiality",
+        jurisdiction="US-DE",
+        governing_law="Delaware",
+        applicable_contract_types=["msa", "nda"],
+        preferred_text="Both parties shall protect Confidential Information for {{term_years}} years.",
+        risk_level="low",
+        status="draft",
+        is_locked=False,
+        owner=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_approved_clause(db, tenant_a, admin_user):
+    """Approved unlocked tenant_a ClmClause with fallback tiers and deviation_triggers."""
+    from apps.documents.models.ContractLifecycle.ClmClauses import ClmClause
+
+    obj = ClmClause(
+        tenant=tenant_a,
+        code="CLM-IND-01",
+        title="IP Indemnification Clause",
+        category="indemnification",
+        jurisdiction="US-DE",
+        governing_law="Delaware",
+        applicable_contract_types=["msa", "sow"],
+        preferred_text="Provider shall indemnify Client against third-party IP claims up to the liability cap.",
+        fallback_tier_1_text="Provider shall indemnify Client against direct IP infringement claims up to 2x fees paid.",
+        fallback_tier_2_text="Provider liability for IP claims is capped at 12 months of fees paid.",
+        walk_away_position="No unlimited consequential or uncapped third-party indemnification.",
+        guidance_notes="Escalate to legal counsel if fallback tier 2 is requested.",
+        risk_level="high",
+        deviation_triggers={
+            "forbidden_terms": ["unlimited liability", "uncapped indemnity"],
+            "required_jurisdictions": ["US-DE", "US-NY"],
+            "numeric_thresholds": [
+                {
+                    "metric": "contract_value",
+                    "operator": "gt",
+                    "value": 500000,
+                    "label": "High-value indemnity cap review",
+                }
+            ],
+            "requires_escalation_on_deviation": True,
+        },
+        status="approved",
+        is_pre_approved=True,
+        is_mandatory=True,
+        is_locked=False,
+        owner=admin_user,
+        approved_by=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_locked_clause(db, tenant_a, admin_user):
+    """Approved locked tenant_a ClmClause."""
+    from apps.documents.models.ContractLifecycle.ClmClauses import ClmClause
+
+    obj = ClmClause(
+        tenant=tenant_a,
+        code="CLM-LOL-LOCK",
+        title="Locked Limitation of Liability Clause",
+        category="limitation_of_liability",
+        jurisdiction="US-NY",
+        governing_law="New York",
+        applicable_contract_types=["msa"],
+        preferred_text="Aggregate liability shall not exceed fees paid in the preceding 12 months.",
+        risk_level="critical",
+        status="approved",
+        is_pre_approved=True,
+        is_mandatory=True,
+        is_locked=True,
+        owner=admin_user,
+        approved_by=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_globex_clause(db, tenant_b, admin_b):
+    """Foreign tenant_b approved ClmClause for cross-tenant isolation tests."""
+    from apps.documents.models.ContractLifecycle.ClmClauses import ClmClause
+
+    obj = ClmClause(
+        tenant=tenant_b,
+        code="CLM-GLOBEX-01",
+        title="Globex Confidentiality Clause",
+        category="confidentiality",
+        jurisdiction="UK",
+        governing_law="England & Wales",
+        preferred_text="Globex confidential clause text.",
+        status="approved",
+        owner=admin_b,
+        approved_by=admin_b,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_document(db, tenant_a, admin_user):
+    """Primary tenant_a contract Document backing CLM contract tests."""
+    return Document.objects.create(
+        tenant=tenant_a,
+        title="CLM Master Services Agreement Document",
+        document_type="contract",
+        classification="confidential",
+        status="draft",
+        versioning_scheme="semantic",
+        current_version_label="1.0.0",
+        current_version_no=1,
+        owner=admin_user,
+        description="Primary DMS document backing CLM contract tests.",
+    )
+
+
+@pytest.fixture
+def clm_document_version(db, tenant_a, admin_user, clm_document):
+    """Official baseline DocumentVersion on clm_document with extracted_text."""
+    return DocumentVersion.objects.create(
+        tenant=tenant_a,
+        document=clm_document,
+        version_label="1.0.0",
+        major_number=1,
+        minor_number=0,
+        patch_number=0,
+        version_type="major",
+        status="approved",
+        is_official=True,
+        change_summary="Official baseline contract text",
+        extracted_text="Master Services Agreement covering uptime SLA, indemnification cap, and Delaware governing law.",
+        author=admin_user,
+    )
+
+
+@pytest.fixture
+def clm_contract(
+    db,
+    tenant_a,
+    admin_user,
+    org_unit_a,
+    clm_document,
+    clm_document_version,
+    clm_currency_usd,
+    clm_payment_term,
+    clm_party,
+):
+    """Draft tenant_a ClmContract linked to clm_document, clm_currency_usd, and clm_party."""
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from django.utils import timezone
+
+    from apps.documents.models.ContractLifecycle.ClmContracts import ClmContract
+
+    today = timezone.localdate()
+    obj = ClmContract(
+        tenant=tenant_a,
+        title="Northwind Master Services Agreement",
+        contract_type="msa",
+        direction="buy_side",
+        lifecycle_stage="draft",
+        execution_method="native_dms",
+        governing_law="Delaware",
+        jurisdiction="US-DE",
+        total_contract_value=Decimal("120000.00"),
+        annual_contract_value=Decimal("120000.00"),
+        effective_date=today,
+        expiration_date=today + timedelta(days=365),
+        term_type="fixed",
+        renewal_notice_days=30,
+        document=clm_document,
+        active_version=clm_document_version,
+        counterparty=clm_party,
+        org_unit=org_unit_a,
+        owner=admin_user,
+        legal_counsel=admin_user,
+        currency=clm_currency_usd,
+        payment_term=clm_payment_term,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_globex_contract(db, tenant_b, admin_b, clm_globex_party, clm_currency_usd):
+    """Foreign tenant_b draft ClmContract for cross-tenant isolation and IDOR tests."""
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from django.utils import timezone
+
+    from apps.documents.models.ContractLifecycle.ClmContracts import ClmContract
+
+    today = timezone.localdate()
+    obj = ClmContract(
+        tenant=tenant_b,
+        title="Globex Secret MSA",
+        contract_type="msa",
+        direction="sell_side",
+        lifecycle_stage="draft",
+        governing_law="England & Wales",
+        jurisdiction="UK",
+        total_contract_value=Decimal("250000.00"),
+        effective_date=today,
+        expiration_date=today + timedelta(days=180),
+        counterparty=clm_globex_party,
+        owner=admin_b,
+        currency=clm_currency_usd,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_round(
+    db,
+    tenant_a,
+    admin_user,
+    clm_contract,
+    clm_approved_clause,
+    clm_party,
+    clm_document_version,
+):
+    """Open ClmNegotiationRound on clm_contract and clm_approved_clause."""
+    from apps.documents.models.ContractLifecycle.ClmNegotiationRounds import ClmNegotiationRound
+
+    obj = ClmNegotiationRound(
+        tenant=tenant_a,
+        contract=clm_contract,
+        clause=clm_approved_clause,
+        party_turn="internal",
+        title="Initial Indemnity Redline",
+        counterparty_party=clm_party,
+        counterparty_contact_name="Alex Rivera",
+        counterparty_contact_email="alex@northwind.example",
+        playbook_position_used="standard",
+        deviation_risk="low",
+        baseline_text="Provider shall indemnify Client against third-party IP claims up to the liability cap.",
+        proposed_text="Provider shall indemnify Client against third-party IP claims up to 2x annual fees.",
+        change_rationale="Counterparty requested 2x cap adjustment.",
+        status="open",
+        submitted_by=admin_user,
+        base_version=clm_document_version,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_obligation(
+    db,
+    tenant_a,
+    admin_user,
+    clm_contract,
+    clm_approved_clause,
+    clm_currency_usd,
+):
+    """Pending ClmObligation on clm_contract."""
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from django.utils import timezone
+
+    from apps.documents.models.ContractLifecycle.ClmObligations import ClmObligation
+
+    obj = ClmObligation(
+        tenant=tenant_a,
+        contract=clm_contract,
+        clause=clm_approved_clause,
+        title="Annual SOC2 Audit Report Delivery",
+        obligation_type="audit_report",
+        responsible_party="counterparty",
+        frequency="annual",
+        due_date=timezone.localdate() + timedelta(days=45),
+        notice_lead_days=15,
+        financial_exposure=Decimal("10000.00"),
+        currency=clm_currency_usd,
+        risk_level="medium",
+        status="pending",
+        owner=admin_user,
+    )
+    obj.full_clean()
+    obj.save()
+    return obj
+
+
+@pytest.fixture
+def clm_staff_client(member_client):
+    """Logged-in non-admin tenant_a staff client (reuses root member_client)."""
+    return member_client
+
+
+@pytest.fixture
+def clm_superuser_client(db):
+    """Logged-in superuser client with tenant=None."""
+    from django.test import Client
+
+    from apps.accounts.models import User
+
+    superuser = User.objects.create_superuser(
+        email="clm_superadmin@naverp.example",
+        username="clm_superadmin",
+        password="TestPass123!",
+        tenant=None,
+    )
+    client = Client()
+    client.force_login(superuser)
+    return client
