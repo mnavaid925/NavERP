@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CLM Obligation &amp; Compliance Register — NavERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="breadcrumb">
+            <a href="{% url 'documents:document_list' %}">Documents</a>
+            <span>/</span>
+            <a href="{% url 'documents:clm_dashboard' %}">CLM</a>
+            <span>/</span>
+            <span>Obligations</span>
+        </div>
+        <h1 class="page-title">Contract Obligations &amp; Compliance</h1>
+    </div>
+    <div class="page-actions flex-wrap">
+        <a href="{% url 'documents:clm_contract_list' %}" class="btn btn-outline">
+            <i data-lucide="file-signature"></i>
+            <span>Contracts</span>
+        </a>
+        <a href="{% url 'documents:clm_clause_list' %}" class="btn btn-outline">
+            <i data-lucide="book-open"></i>
+            <span>Clauses</span>
+        </a>
+        <a href="{% url 'documents:clm_dashboard' %}" class="btn btn-outline">
+            <i data-lucide="bar-chart-3"></i>
+            <span>Analytics</span>
+        </a>
+        <a href="{% url 'documents:clm_obligation_create' %}" class="btn btn-primary">
+            <i data-lucide="plus"></i>
+            <span>New Obligation</span>
+        </a>
+    </div>
+</div>
+
+<div class="mb-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+    <strong>Note:</strong> Tracks post-signature deliverables, SLA targets, renewal notice dates, and financial exposure. Alert windows and overdue statuses are evaluated live in-app (no background email/cron alert dispatcher is active).
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 mb-6">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i data-lucide="clipboard-list"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.total|default:0 }}</div>
+            <div class="stat-label">Total</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="alarm-clock"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.overdue|default:0 }}</div>
+            <div class="stat-label">Overdue</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i data-lucide="calendar-clock"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.due_soon|default:0 }}</div>
+            <div class="stat-label">Due 30d</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i data-lucide="alert-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.at_risk|default:0 }}</div>
+            <div class="stat-label">At Risk</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon red"><i data-lucide="shield-x"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.breached|default:0 }}</div>
+            <div class="stat-label">Breached</div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i data-lucide="check-circle"></i></div>
+        <div>
+            <div class="stat-value">{{ stats.completed|default:0 }}</div>
+            <div class="stat-label">Completed</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-6">
+    <div class="card-body">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_q">Search</label>
+                <input type="text" id="id_q" name="q" value="{{ q }}" placeholder="DOBL-, title, contract, SLA..." class="form-input w-full">
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_contract">Contract</label>
+                <select id="id_contract" name="contract" class="form-select w-full">
+                    <option value="">All Contracts</option>
+                    {% for c in contracts_qs %}
+                    <option value="{{ c.pk }}" {% if contract_param == c.pk|stringformat:"d" %}selected{% endif %}>{{ c.number }} — {{ c.title|truncatechars:36 }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_obligation_type">Type</label>
+                <select id="id_obligation_type" name="obligation_type" class="form-select w-full">
+                    <option value="">All Types</option>
+                    {% for val, label in obligation_type_choices %}
+                    <option value="{{ val }}" {% if obligation_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_responsible_party">Responsible Party</label>
+                <select id="id_responsible_party" name="responsible_party" class="form-select w-full">
+                    <option value="">All Parties</option>
+                    {% for val, label in responsible_party_choices %}
+                    <option value="{{ val }}" {% if responsible_party == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_frequency">Frequency</label>
+                <select id="id_frequency" name="frequency" class="form-select w-full">
+                    <option value="">All Frequencies</option>
+                    {% for val, label in frequency_choices %}
+                    <option value="{{ val }}" {% if frequency == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_risk_level">Risk Level</label>
+                <select id="id_risk_level" name="risk_level" class="form-select w-full">
+                    <option value="">All Risk Levels</option>
+                    {% for val, label in risk_level_choices %}
+                    <option value="{{ val }}" {% if risk_level == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_status">Status</label>
+                <select id="id_status" name="status" class="form-select w-full">
+                    <option value="">All Statuses</option>
+                    {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group mb-0">
+                <label class="form-label" for="id_due_window">Due Window</label>
+                <select id="id_due_window" name="due_window" class="form-select w-full">
+                    <option value="">Any Window</option>
+                    <option value="overdue" {% if due_window == "overdue" %}selected{% endif %}>Overdue</option>
+                    <option value="due_soon" {% if due_window == "due_soon" %}selected{% endif %}>Due in 30 Days</option>
+                    <option value="alert_window" {% if due_window == "alert_window" %}selected{% endif %}>In Alert Window</option>
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="{% url 'documents:clm_obligation_list' %}" class="btn btn-outline">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="font-semibold">Obligations ({{ total_count }})</span></div>
+    {% if obligations %}
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Contract</th>
+                    <th>Obligation</th>
+                    <th>Type</th>
+                    <th>Due / Alert</th>
+                    <th>Exposure</th>
+                    <th>Risk</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in obligations %}
+                <tr>
+                    <td class="font-mono text-xs whitespace-nowrap"><a href="{% url 'documents:clm_obligation_detail' item.pk %}" class="text-brand hover:underline">{{ item.number }}</a></td>
+                    <td class="font-mono text-xs whitespace-nowrap"><a href="{% url 'documents:clm_contract_detail' item.contract.pk %}" class="text-brand hover:underline">{{ item.contract.number }}</a></td>
+                    <td>
+                        <div class="font-medium text-sm">{{ item.title }}</div>
+                        <div class="text-xs text-muted">{{ item.get_responsible_party_display }} · {{ item.get_frequency_display }}</div>
+                    </td>
+                    <td><span class="badge {{ item.type_badge }}">{{ item.get_obligation_type_display }}</span></td>
+                    <td class="text-xs whitespace-nowrap">
+                        <div>{% if item.due_date %}{{ item.due_date }}{% else %}—{% endif %}</div>
+                        {% if item.is_overdue %}<span class="badge badge-red">Overdue</span>{% elif item.in_alert_window %}<span class="badge badge-amber">Alert</span>{% elif item.alert_trigger_date %}<div class="text-muted">Alert: {{ item.alert_trigger_date }}</div>{% endif %}
+                    </td>
+                    <td class="font-mono text-xs whitespace-nowrap">
+                        {% if item.financial_exposure is not None %}{% if item.currency %}{{ item.currency.code }} {% endif %}{{ item.financial_exposure|floatformat:2 }}{% else %}—{% endif %}
+                    </td>
+                    <td><span class="badge {{ item.risk_badge }}">{{ item.get_risk_level_display }}</span></td>
+                    <td><span class="badge {{ item.status_badge }}">{{ item.get_status_display }}</span></td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'documents:clm_obligation_detail' item.pk %}" class="btn btn-icon" title="View" aria-label="View {{ item.number }}"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:clm_obligation_edit' item.pk %}" class="btn btn-icon" title="Edit" aria-label="Edit {{ item.number }}"><i data-lucide="pencil"></i></a>
+                            {% if is_clm_admin %}
+                            <form method="post" action="{% url 'documents:clm_obligation_delete' item.pk %}" class="inline" onsubmit="return confirm('Delete obligation {{ item.number|escapejs }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-icon danger" title="Delete" aria-label="Delete {{ item.number }}"><i data-lucide="trash-2"></i></button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_param %}&amp;contract={{ contract_param|urlencode }}{% endif %}{% if obligation_type %}&amp;obligation_type={{ obligation_type|urlencode }}{% endif %}{% if responsible_party %}&amp;responsible_party={{ responsible_party|urlencode }}{% endif %}{% if frequency %}&amp;frequency={{ frequency|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if due_window %}&amp;due_window={{ due_window|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Prev</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Prev</span>
+        {% endif %}
+        <span class="text-sm text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if contract_param %}&amp;contract={{ contract_param|urlencode }}{% endif %}{% if obligation_type %}&amp;obligation_type={{ obligation_type|urlencode }}{% endif %}{% if responsible_party %}&amp;responsible_party={{ responsible_party|urlencode }}{% endif %}{% if frequency %}&amp;frequency={{ frequency|urlencode }}{% endif %}{% if risk_level %}&amp;risk_level={{ risk_level|urlencode }}{% endif %}{% if status %}&amp;status={{ status|urlencode }}{% endif %}{% if due_window %}&amp;due_window={{ due_window|urlencode }}{% endif %}" class="btn btn-outline btn-sm">Next</a>
+        {% else %}
+        <span class="btn btn-outline btn-sm opacity-50 pointer-events-none">Next</span>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <i data-lucide="clipboard-check"></i>
+        <p>No obligations match your filters.</p>
+        <a href="{% url 'documents:clm_obligation_create' %}" class="btn btn-primary mt-2">Create First Obligation</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
