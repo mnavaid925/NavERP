@@ -16,7 +16,7 @@ import operator
 import re
 import statistics
 import uuid
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
@@ -1303,7 +1303,7 @@ def is_submission_step_overdue(submission, step, now=None):
     if ref_time is None:
         return False
     if timezone.is_naive(ref_time):
-        ref_time = timezone.make_aware(ref_time, timezone.utc)
+        ref_time = timezone.make_aware(ref_time, dt_timezone.utc)
     current = now or timezone.now()
     return current > ref_time + timedelta(hours=int(step.sla_hours))
 
