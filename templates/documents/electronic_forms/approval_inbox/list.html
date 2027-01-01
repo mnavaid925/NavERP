@@ -115,7 +115,7 @@
                     <td class="text-xs text-muted">{% if row.submission.submitted_at %}{{ row.submission.submitted_at|date:"Y-m-d H:i" }}{% else %}—{% endif %}</td>
                     <td>
                         <div class="table-actions">
-                            <a href="{% url 'documents:electronic_form_submission_detail' row.submission.pk %}" class="btn btn-icon" title="Review"><i data-lucide="eye"></i></a>
+                            <a href="{% url 'documents:electronic_form_submission_detail' row.submission.pk %}" class="btn btn-icon" title="Review" aria-label="Review {{ row.submission.number }}"><i data-lucide="eye"></i></a>
                         </div>
                     </td>
                 </tr>
@@ -125,15 +125,13 @@
     </div>
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="pagination">
-        <span class="text-xs text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-        <div class="flex gap-2">
-            {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline">Prev</a>
-            {% endif %}
-            {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}" class="btn btn-outline">Next</a>
-            {% endif %}
-        </div>
+        <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}">Prev</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&form={{ form_param|urlencode }}&status={{ status|urlencode }}">Next</a>
+        {% endif %}
     </div>
     {% endif %}
     {% else %}
