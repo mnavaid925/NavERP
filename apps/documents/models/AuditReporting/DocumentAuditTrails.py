@@ -48,6 +48,14 @@ class DocumentAuditTrail(TenantNumbered):
         ("form_doc_generated", "Form Document Generated"),
         ("form_step_approved", "Form Step Approved"),
         ("form_step_rejected", "Form Step Rejected"),
+        ("contract_created", "Contract Created"),
+        ("contract_assembled", "Contract Assembled"),
+        ("contract_stage_changed", "Contract Stage Changed"),
+        ("contract_redline_added", "Contract Redline Added"),
+        ("contract_sent_for_sign", "Contract Sent for Signature"),
+        ("contract_executed", "Contract Executed"),
+        ("contract_obligation_done", "Contract Obligation Completed"),
+        ("contract_obligation_breach", "Contract Obligation Breached"),
     )
 
     ACTION_TYPE_CSS = {
@@ -85,6 +93,14 @@ class DocumentAuditTrail(TenantNumbered):
         "form_doc_generated": "badge-green",
         "form_step_approved": "badge-green",
         "form_step_rejected": "badge-red",
+        "contract_created": "badge-info",
+        "contract_assembled": "badge-green",
+        "contract_stage_changed": "badge-info",
+        "contract_redline_added": "badge-amber",
+        "contract_sent_for_sign": "badge-amber",
+        "contract_executed": "badge-green",
+        "contract_obligation_done": "badge-green",
+        "contract_obligation_breach": "badge-red",
     }
 
     RESULT_CSS = {
