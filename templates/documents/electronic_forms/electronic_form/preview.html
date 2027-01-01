@@ -50,7 +50,7 @@
             {% endif %}
         </div>
         {% if preview_result.errors %}
-        <ul class="list-disc pl-5 text-red-700 dark:text-red-300 space-y-1">
+        <ul class="list-disc ps-5 text-red-700 dark:text-red-300 space-y-1">
             {% for err in preview_result.errors %}
             <li><strong>{{ err.field }}:</strong> {{ err.message }}</li>
             {% endfor %}
@@ -164,6 +164,11 @@
             <div class="form-group">
                 <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
                 <input type="datetime-local" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" class="form-input w-full">
+            </div>
+            {% elif field.type == 'signature_pad' %}
+            <div class="form-group">
+                <label class="form-label" for="id_f_{{ field.key }}">{{ field.label }} (Typed Signature){% if field.required %} <span class="req">*</span>{% endif %}</label>
+                <input type="text" id="id_f_{{ field.key }}" name="f_{{ field.key }}" value="{{ field.value }}" placeholder="Type full legal name" class="form-input w-full">
             </div>
             {% else %}
             <div class="form-group">
