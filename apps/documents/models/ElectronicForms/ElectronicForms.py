@@ -221,6 +221,7 @@ class ElectronicForm(TenantNumbered):
             models.Index(fields=["tenant", "category"], name="doc_dfrm_tnt_cat_idx"),
             models.Index(fields=["tenant", "allow_anonymous_public"], name="doc_dfrm_tnt_pub_idx"),
             models.Index(fields=["tenant", "owner"], name="doc_dfrm_tnt_own_idx"),
+            models.Index(fields=["tenant", "-updated_at"], name="doc_dfrm_tnt_upd_idx"),
         ]
 
     def __str__(self):
@@ -340,15 +341,17 @@ class ElectronicForm(TenantNumbered):
             self.slug = slugify(self.title)[:95] or "form"
         if not self.public_token:
             for _ in range(5):
-                self.public_token = secrets.token_urlsafe(32)
+                candidate = secrets.token_urlsafe(32)
+                if ElectronicForm.objects.filter(public_token=candidate).exists():
+                    continue
+                self.public_token = candidate
                 try:
                     with transaction.atomic():
                         return super().save(*args, **kwargs)
                 except IntegrityError as exc:
-                    if "public_token" in str(exc).lower() or "doc_dfrm" not in str(exc).lower():
-                        if ElectronicForm.objects.filter(public_token=self.public_token).exists():
-                            self.public_token = ""
-                            continue
+                    if "public_token" in str(exc).lower() and ElectronicForm.objects.filter(public_token=candidate).exists():
+                        self.public_token = ""
+                        continue
                     raise
             raise IntegrityError(
                 "Could not allocate a unique public_token for ElectronicForm after 5 attempts."
