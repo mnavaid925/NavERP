@@ -49,7 +49,9 @@ class ElectronicFormSubmissionForm(TenantUniqueMixin, TenantModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         tenant = getattr(self, "tenant", None)
-        self.fields["form"].queryset = ElectronicForm.objects.filter(tenant=tenant).order_by("title")
+        self.fields["form"].queryset = ElectronicForm.objects.filter(tenant=tenant).only("id", "number", "title", "version_number").order_by("title")
+        if self.instance and self.instance.pk:
+            self.fields["form"].disabled = True
         self.fields["submitter_party"].queryset = Party.objects.filter(tenant=tenant).order_by("name")
         self.fields["kiosk_device"].queryset = MobileDevice.objects.filter(tenant=tenant).order_by("device_name")
 
